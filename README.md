@@ -190,7 +190,7 @@ CI 实测结果：**19/19 套件、585 项断言、0 失败**（专项 53 项另
 
 `test/artifacts/` 截至 2026-11-04 为 **12 份**按时间命名的 `audit_*.md` 与 **7 份** `mail_*.md`（其中 10 份 `audit_*.md` 为 2026-11-02 清理后保留、2 份为 11-04 新增）；更早的 102 份已于 2026-11-02 清理，说明见该目录 `README.md`。
 
-之所以有这么多份：每次改动后都跑一遍全量回归并把报告落盘，而不是攒到最后一次性验证。这些报告也可反向核对——某轮修了哪个缺陷、当时断言数是多少，都能在对应的报告里查到**（现存 19 份范围内，即 12 份 `audit_*.md` + 7 份 `mail_*.md`；10-24 之前的轮次以系统测试报告与审查归档记录为准）**。
+之所以有这么多份：每次改动后都跑一遍全量回归并把报告落盘，而不是攒到最后一次性验证。这些报告也可反向核对——某轮修了哪个缺陷、当时断言数是多少，都能在对应的报告里查到**（现存 19 份范围内，即 12 份 `audit_*.md` + 7 份 `mail_*.md`）**。
 
 
 ## 文档
@@ -208,8 +208,7 @@ CI 实测结果：**19/19 套件、585 项断言、0 失败**（专项 53 项另
 
 ## 依赖安全说明
 
-仓库启用了 Dependabot。2026-10-31 对 14 条告警逐条核定并处置（全部 dismiss，理由与实测证据见
-`审查归档/02_已闭环问题清单/已闭环问题与代码证据.md` §二十）：
+仓库启用了 Dependabot。2026-10-31 对 14 条告警逐条核定并处置（全部 dismiss）：
 
 - **vite / esbuild / postcss-selector-parser / brace-expansion**（11 条）：开发期构建工具（devDependencies）及其传递依赖，不进入 `vite build` 产物。
 - **follow-redirects**（2 条）：axios 的 Node 适配器传递依赖；浏览器构建使用 fetch/XHR 适配器，实测 `frontend/dist` 中该包代码 **0 处**（`maxRedirects` 仅为 axios 通用配置项名）。
@@ -219,7 +218,7 @@ CI 实测结果：**19/19 套件、585 项断言、0 失败**（专项 53 项另
 
 **截至 2026-11-04 本机实测**（`npm audit --json`）：全量 **20 条（3 high / 17 moderate，0 critical）**，`npm audit --omit=dev` 生产依赖 **2 条（1 high / 1 moderate：echarts、follow-redirects）**。新增条目集中在 eslint 链的开发期依赖（`eslint`、`glob`、`minimatch`、`flat-cache` 等），同样不进 `vite build` 产物。
 
-上列 **14 条**为 2026-10-31 GitHub Dependabot 的告警口径，与本机 npm 告警库不同步（前者按 GitHub Advisory 库、后者按本机 `npm audit` 时的公告快照），两个数字不互相替代；**GitHub 侧 open 告警数尚未按新库重查**。处置结论不变：唯一进入产物的是 `echarts`（配置硬编码、无外部输入），答辩后统一升级 vite 与 echarts 6.x。
+上列 **14 条**为 2026-10-31 GitHub Dependabot 的告警口径，与本机 npm 告警库不同步（前者按 GitHub Advisory 库、后者按本机 `npm audit` 时的公告快照），两个数字不互相替代；**GitHub 侧 open 告警数尚未按新库重查**。处置结论不变：唯一进入产物的是 `echarts`（配置硬编码、无外部输入），后续统一升级 vite 与 echarts 6.x。
 
 ## 许可
 
