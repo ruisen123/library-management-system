@@ -30,7 +30,7 @@
 
     <!-- 统计卡片：标签在上、数字在下、配副标题（2026-12-07 P3：图标左数字右 → 上下结构） -->
     <div class="stat-row">
-      <div v-for="s in statCards" :key="s.label" class="stat-card">
+      <div v-for="s in statCards" :key="s.label" class="stat-card libms-card">
         <div class="stat-card__head">
           <span class="stat-label">{{ s.label }}</span>
           <span class="stat-icon" :style="{ background: s.bg, color: s.color }">
@@ -44,18 +44,18 @@
 
     <!-- 图表区：趋势 3fr + 占比 1fr（占比只有 3 个分类，信息量小，不占一半宽） -->
     <div class="chart-flex">
-      <div class="page-card">
+      <div class="page-card libms-card">
         <div class="card-title">月度借阅量趋势（近 12 个月）</div>
         <div ref="trendRef" style="height: 320px"></div>
       </div>
-      <div class="page-card">
+      <div class="page-card libms-card">
         <div class="card-title">分类借阅占比</div>
         <div ref="pieRef" style="height: 320px"></div>
       </div>
     </div>
 
     <!-- 数据健康诊断（巡检是本项目创新点①，管理员最该先看到，上移到 TOP10 之前） -->
-    <div class="page-card">
+    <div class="page-card libms-card">
       <div class="audit-title">
         <span class="card-title" style="margin-bottom: 0">数据健康诊断</span>
         <span class="audit-actions">
@@ -142,7 +142,7 @@
     </div>
 
     <!-- 热度榜：主次列分层（书名加粗一级色、作者次级色、分类用标签、数字等宽右对齐） -->
-    <div class="page-card">
+    <div class="page-card libms-card">
       <div class="card-title">借阅热度 TOP10 图书</div>
       <el-table :data="topBooks" stripe>
         <el-table-column type="index" label="排名" width="64">
@@ -519,21 +519,14 @@ onUnmounted(() => {
   gap: var(--libms-page-gap);
   margin-bottom: var(--libms-page-gap);
 }
+/* 统计卡：视觉（背景/圆角/阴影/内边距/过渡/hover）全部由全局 .libms-card 承担，
+   这里只留本页布局。原来本文件另写了一份完整卡片视觉 + translateY(-2px) 上浮，
+   与全站卡片并成两套实现（docs/13 CD-1 / CD-3 要的是一套）；
+   上浮已按规范移除——卡片不是可点对象，上浮会误导「整块能点」。 */
 .stat-card {
-  background: var(--libms-bg-card);
-  border-radius: var(--libms-radius-card);
-  box-shadow: var(--libms-shadow-card);
-  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition:
-    box-shadow 0.2s ease,
-    transform 0.2s ease;
-}
-.stat-card:hover {
-  box-shadow: var(--libms-shadow-card-hover);
-  transform: translateY(-2px);
 }
 .stat-card__head {
   display: flex;

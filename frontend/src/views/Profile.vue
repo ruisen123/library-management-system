@@ -6,7 +6,7 @@
       subtitle="维护联系方式与邮件通知；账号信息由系统维护，如需变更请找管理员"
     />
 
-    <div class="page-card profile-card">
+    <div class="page-card profile-card libms-card">
       <el-form :model="form" label-width="90px" class="profile-form">
         <!-- 账号信息：系统维护，只读 -->
         <div class="form-section">

@@ -9,7 +9,7 @@
       </template>
     </PageHeader>
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <el-table :data="list" stripe>
         <el-table-column prop="name" label="出版社名称" min-width="280" class-name="cell-primary" />
         <el-table-column prop="contact" label="联系方式" width="120" class-name="cell-secondary" />

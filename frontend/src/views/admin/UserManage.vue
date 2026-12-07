@@ -6,7 +6,7 @@
       subtitle="维护读者与馆员账号：冻结启用、重置密码、读者借阅额度与证件有效期"
     />
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <el-tabs v-model="tab" @tab-change="loadList">
         <!-- ============ 读者账号 ============ -->
         <el-tab-pane label="读者账号" name="reader">

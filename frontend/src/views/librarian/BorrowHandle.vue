@@ -40,7 +40,7 @@
       <el-tab-pane label="借书" name="borrow">
         <div class="borrow-layout">
         <div class="borrow-main">
-        <section class="panel step-block">
+        <section class="panel step-block libms-card">
           <div class="step-head">
             <span class="step-no">1</span>
             <span class="step-label">选择读者</span>
@@ -99,7 +99,7 @@
 
         </section>
 
-        <section class="panel step-block">
+        <section class="panel step-block libms-card">
           <div class="step-head">
             <span class="step-no">2</span>
             <span class="step-label">选择图书</span>
@@ -165,7 +165,7 @@
         </section>
         </div>
 
-        <aside class="panel reader-panel">
+        <aside class="panel reader-panel libms-card">
           <div class="reader-panel__head">
             <span class="reader-panel__title">读者卡</span>
             <span class="reader-panel__head-right">
@@ -267,7 +267,7 @@
         </aside>
         </div>
 
-        <section class="panel confirm-bar">
+        <section class="panel confirm-bar libms-card">
           <div class="confirm-summary">
             <template v-if="selectedReader && selectedBook">
               <span class="confirm-reader">{{ selectedReader.realName }}</span>
@@ -290,7 +290,7 @@
 
       <!-- ==================== 还书 ==================== -->
       <el-tab-pane label="还书" name="return">
-        <section class="panel step-block">
+        <section class="panel step-block libms-card">
           <div class="step-head">
             <span class="step-no">1</span>
             <span class="step-label">选择读者</span>
@@ -357,7 +357,7 @@
           </div>
         </section>
 
-        <section class="panel step-block">
+        <section class="panel step-block libms-card">
           <div class="step-head">
             <span class="step-no">2</span>
             <span class="step-label">在借图书</span>
@@ -961,13 +961,14 @@ onBeforeUnmount(() => {
   margin-left: auto;
 }
 
+/* .panel：借还页的卡片容器。视觉（背景 / 圆角 / 阴影 / 内边距 / 过渡 / hover）
+   全部由全局 .libms-card 承担 —— docs/13 CD-1 要求全站只有一处卡片定义，
+   模板里已给 6 个 .panel 元素挂上 libms-card。
+   —— 原来这里自建了一套卡片样式且没有 transition / :hover，正是作者说的
+      「借还界面鼠标移上去没有浮动+阴影」的根源；
+   —— 类名 .panel / .step-block 绑着测试选择器，只改样式不删类名。 */
 .panel {
   box-sizing: border-box;
-  background: var(--libms-bg-card);
-  border: 1px solid var(--libms-border-light);
-  border-radius: var(--libms-radius-card);
-  box-shadow: var(--libms-shadow-card);
-  padding: 20px;
 }
 .borrow-layout {
   display: flex;
@@ -992,9 +993,10 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
+/* 只保留间距：原来是 transition: none，会覆盖 .panel 的 box-shadow 过渡，
+   是借还页「鼠标移上去毫无反应」的直接原因（2026-12-08 删除，docs/13 B-01） */
 .step-block {
   margin-bottom: var(--libms-page-gap);
-  transition: none;
 }
 .step-head {
   /* 2026-12-07：原缺 display:flex，编号/标题/提示挤成一句 */
@@ -1056,6 +1058,10 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
 }
+/* 空态容器：CD-4 允许 dashed 边框表示「这里还没有内容」，但圆角与内边距
+   必须与卡片同一套（原 8px 圆角 + padding 0，看上去像个贴边的破框）。
+   —— 故意不加 hover：它是不可点的占位，浮起来会误导「这个空框能点」，
+      登记为 CD-4 例外（docs/13 §3.2）。 */
 .reader-empty {
   flex: 1;
   display: flex;
@@ -1063,8 +1069,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   min-height: 200px;
+  padding: 20px;
   border: 1px dashed var(--libms-border);
-  border-radius: var(--libms-radius-control);
+  border-radius: var(--libms-radius-card);
   background: var(--libms-bg-subtle);
   color: var(--libms-text-secondary);
   text-align: center;
@@ -1204,7 +1211,10 @@ onBeforeUnmount(() => {
   color: var(--el-color-warning);
 }
 
-/* ===== 底部确认条：实底卡片，按钮右对齐 ===== */
+/* ===== 底部确认条：统一卡片 + 按钮右对齐 =====
+   —— 原来静置就用 shadow-card-hover（比全站卡片重一档）+ 1px 描边 + 14px 纵向内边距，
+      是第三套卡片形态（docs/13 B-02）。现只留布局，视觉交给 .libms-card；
+      强调感由主色按钮本身承担，不再靠特殊阴影。 */
 .confirm-bar {
   /* 2026-12-07：原缺 display:flex，「确认借出」按钮掉到第二行左对齐 */
   display: flex;
@@ -1213,11 +1223,6 @@ onBeforeUnmount(() => {
   gap: var(--libms-space-lg);
   max-width: none;
   margin-top: var(--libms-page-gap);
-  padding: 14px 20px;
-  border-radius: var(--libms-radius-card);
-  background: var(--libms-bg-card);
-  border: 1px solid var(--libms-border);
-  box-shadow: var(--libms-shadow-card-hover);
 }
 .confirm-summary {
   display: flex;

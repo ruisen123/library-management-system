@@ -6,7 +6,7 @@
       subtitle="系统默认的借阅参数与借书前置校验项，均为只读展示；读者级额度以个人档案为准"
     />
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <div class="card-title">核心借阅规则</div>
       <p class="rule-lead">
         本页数值为系统默认值；读者级可借额度、欠费上限与借阅证有效期以个人档案为准，
@@ -35,7 +35,7 @@
       </el-descriptions>
     </div>
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <div class="card-title">借书前置条件（借书铁律）</div>
       <el-table :data="rules" stripe>
         <el-table-column type="index" label="序号" width="80" class-name="cell-num" />

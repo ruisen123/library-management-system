@@ -13,7 +13,7 @@
       "
     />
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <div class="toolbar">
         <template v-if="!isReader">
           <!-- 状态筛选仅管理员可见：后端对非管理员强制 status=1，馆员选「已撤回」会被静默忽略，与 canEdit 同口径 -->

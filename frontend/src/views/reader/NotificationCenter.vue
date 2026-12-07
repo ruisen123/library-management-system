@@ -18,7 +18,7 @@
       </template>
     </PageHeader>
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <el-tabs v-model="tab" class="notify-tabs" @tab-change="onTabChange">
         <el-tab-pane label="全部" name="all" />
         <el-tab-pane label="仅未读" name="unread" />

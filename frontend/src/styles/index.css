@@ -134,17 +134,35 @@ body {
   padding-bottom: 96px;
 }
 
-.page-card {
+/* 卡片唯一定义（docs/13 §3.2 CD-1~CD-3 · 2026-12-08 批次 A 收敛）
+   —— 全站只有这一处写卡片的「背景 / 边框 / 圆角 / 阴影 / 内边距 / 过渡」。
+      所有卡片元素在模板里都挂这个类（16 个 .vue 共 24 处）：
+      .page-card（页面区块）/ .stat-card（Dashaboard 统计卡）/
+      .panel（借还页步骤块与读者卡）/ .confirm-bar（借还确认条）。
+      .page-card / .stat-card / .panel 降级为历史类名，只保留布局，不再承载卡片视觉。
+   —— 判定方法（可重跑，均在本文件内）：
+        grep -c "box-shadow: var(--libms-shadow-card);"  → 1（行 152）
+        grep -c "transition: box-shadow"                 → 1（行 154）
+      ※ 不要拿 border-radius 当判据：.stat-icon 等非卡片元素也复用 12px 圆角值；
+        不要拿 "padding: 20px"：会被 --libms-page-padding 变量定义误命中。
+      浏览器侧：document.querySelectorAll('.libms-card') 的 borderRadius / padding /
+      borderTopStyle / boxShadow / transition 五个集合各只有一个值。
+   —— hover 只做阴影加深、不做位移：卡片不是可点对象，上浮会给出「整块能点」的
+      错误可供性（原 Dashboard .stat-card 的 translateY(-2px) 已按此移除）。 */
+.libms-card {
   background: var(--libms-bg-card);
-  /* 去掉 1px 描边：描边显硬，改用双层柔阴影分层（P1） */
+  border: none;
   border-radius: var(--libms-radius-card);
   box-shadow: var(--libms-shadow-card);
   padding: 20px;
-  margin-bottom: var(--libms-page-gap);
   transition: box-shadow 0.2s ease;
 }
-.page-card:hover {
+.libms-card:hover {
   box-shadow: var(--libms-shadow-card-hover);
+}
+/* 历史类名 .page-card：只剩页面级间距（布局，不是卡片视觉） */
+.page-card {
+  margin-bottom: var(--libms-page-gap);
 }
 /* 卡片标题：15px/22px/600，无左侧竖条装饰（P1 去掉 2018 年前后手法） */
 .card-title {
@@ -165,13 +183,10 @@ body {
 
 /* 4. 统计总览卡片 */
 .stat-row { display: flex; gap: var(--libms-space-xl); margin-bottom: var(--libms-space-lg); }
+/* .stat-card 只留布局：视觉五项已并入上方 .libms-card 分组（原来这里还带 1px 描边，
+   与全站「无描边 + 阴影分层」不是一套，批次 A 已去除） */
 .stat-card {
   flex: 1;
-  background: var(--libms-bg-card);
-  border: 1px solid var(--libms-border);
-  border-radius: var(--libms-radius-card);
-  box-shadow: var(--libms-shadow-card);
-  padding: 20px;
   display: flex;
   align-items: center;
   gap: var(--libms-space-lg);
@@ -539,19 +554,66 @@ body .el-table td.cell-body .cell {
 }
 
 
-/* 可借/在借等列的 el-tag：抵消标签自身左内边距 7px + 边框 1px，
-   使标签内数字的左缘与相邻纯数字列对齐（全左对齐方案专用） */
+/* 14. 表格内联控件对齐（2026-12-08 批次 A 收敛 · 依据 docs/13 §1.1 A-01 / A-02）
+   —— 本节是表格「单元格内控件与文字如何对齐」的唯一定义处。原来这些补偿分散在
+      文件末尾三段互不相干的小规则里（数字列 tag 负边距 8px / 操作列按钮负边距 3px /
+      tag 横向位移 1px），改一处要翻三遍，且基线偏移根本没有规则。
+   —— 横向：抵消控件自身内边距，使文字左缘与相邻纯文字列、表头对齐。
+      · el-tag 自带左内边距 7px + 边框 1px → margin-left:-8px；
+      · el-button 自带左内边距 3px → margin-left:-3px；
+      · tag 还有 1px 字距误差 → translateX(-1px)。
+   —— 纵向（A-01）：判据是**文字垂直中心线**，不是 bottom。
+      实测 /book-manage 首行（2026-12-08）：
+        · 14px 正文   top=299.16 bottom=318.16 中心=308.66
+        · 13px 副信息 top=300.16 bottom=317.16 中心=308.66  ← 中心完全一致
+        · tag 内 12px 数字 中心=310.27、link 按钮内文字 中心=310.27 ← 比正文低 1.61px
+      也就是说：14px 与 13px 字号不同、字形高度不同（19 vs 17），但两者是**居中对齐**的，
+      看起来就是坐齐的；真正「没坐齐」的是 tag/button 里的文字，中心低了 1.61px。
+      所以不能用 bottom 极差当判据——它会把字号的正常差异（descent 不同）误判成缺陷。
+      修法：position:relative + top:-1.6px，实测控件文字中心偏移 0.01px（标定值：
+      -1.3→0.31 / -1.4→0.22 / -1.5→0.11 / -1.6→0.01 / -1.7→-0.08）。
+   —— 为什么不用别的写法（都实测过）：
+      · vertical-align:-1px 只移动 0.11px（inline-flex 的基线取 flex item 基线，
+        长度值作用在盒子上，与基线偏移互相抵消，等于无效）；
+      · vertical-align:text-bottom 把 tag 文字顶到比正文高 1px，反向错位；
+      · 只调 line-height 无效：所有 .cell 的 line-height 本来就是统一 23px，
+        偏差来自 inline-flex 控件的盒高撑开行盒后基线仍对齐，与行高无关。
+   —— 表头口径（A-02）：EP 的 class-name **同时落在 th 与 td 上**，.cell-secondary 本意
+      只降单元格字号（13px），却把 9 个列的表头一起降成 13px 并染成次级灰
+      （实测 th 13px + rgb(107,114,128)，其余表头 14px + rgb(48,49,51)）。
+      表头统一 14px/600 + 一级文字色；只有 td 允许 13px（设计选择，不动）。
+   —— 全部带 body 前缀：EP 按需注入的样式晚于本文件，同特异性会被压回（2026-11-18 教训）。 */
 body .el-table td .cell > .el-tag,
 body .el-table td .cell > span > .el-tag {
   margin-left: -8px;
 }
-
-/* 操作列：el-button 自带左内边距 3px，抵消后使按钮文字与表头文字同一起点 */
-body .el-table td .cell > .el-button:first-child {
-  margin-left: -3px;
-}
-
-/* rule-config「不满足时处理」等 tag 列：抵消 tag 边框 1px 与字距误差 */
 body .el-table td .cell > .el-tag {
   transform: translateX(-1px);
 }
+body .el-table td .cell > .el-button:first-child {
+  margin-left: -3px;
+}
+/* 纵向中心对齐：所有单元格内的 tag 与按钮（含包了一层 span 的）。
+   -1.6px 是实测标定值，使控件内文字中心与单元格文本中心相差 0.01px。
+   —— 必须按标签尺寸分档：EP 的 el-tag 默认高 24px、--small 高 20px，
+      两者在行盒里的合成基线不同。实测同一行基准中心 527.11：
+        · 20px 标签（--small）在 top:-1.6px 下偏移 0.02px  ✅
+        · 24px 标签（默认/plain）在 top:-1.6px 下偏移 -0.98px（偏高近 1px）
+      24px 档的标定：top=-1.6→-0.98 / -2.4→-1.78 / -2.6→-1.98 / -2.8→-2.19
+      （即 top=x 时偏移=x+0.62），故取 -0.62px。
+   —— 规范（docs/13 §3.4 SZ-3）：新增其它高度的标签必须重新标定本节数值，
+      否则又会变成「有的行齐、有的行不齐」。 */
+body .el-table td .cell .el-tag,
+body .el-table td .cell .el-button {
+  position: relative;
+  top: -1.6px;
+}
+body .el-table td .cell .el-tag:not(.el-tag--small) {
+  top: -0.62px;
+}
+/* 表头口径：副信息列的表头与其余表头完全一致 */
+body .el-table th.cell-secondary .cell {
+  font-size: var(--libms-font-body);
+  color: var(--libms-text-primary);
+}
+
