@@ -1016,7 +1016,7 @@ onBeforeUnmount(() => {
   background: var(--libms-bg-subtle);
   border: 1px solid var(--el-color-primary-light-8);
   color: var(--libms-text-regular);
-  font-size: 12.5px;
+  font-size: var(--libms-font-secondary);
 }
 .big-search {
   /* 2026-12-07：原缺 display:flex，输入框占满整行把按钮挤到下一行 */
@@ -1076,7 +1076,7 @@ onBeforeUnmount(() => {
   color: var(--libms-text-secondary);
   text-align: center;
   line-height: 1.9;
-  font-size: 12.5px;
+  font-size: var(--libms-font-secondary);
 }
 .reader-empty p {
   margin: 0;
@@ -1247,7 +1247,7 @@ onBeforeUnmount(() => {
   color: var(--el-color-primary);
 }
 .confirm-due {
-  font-size: 12.5px;
+  font-size: var(--libms-font-aux);
   color: var(--libms-text-secondary);
 }
 .confirm-bar .el-button {
@@ -1336,13 +1336,13 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: var(--libms-text-primary);}
 .id-no {
-  font-size: 12.5px;
+  font-size: var(--libms-font-aux);
   font-weight: 400;
   color: var(--libms-text-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;}
 .id-meta {
   margin-top: 4px;
-  font-size: 12.5px;
+  font-size: var(--libms-font-aux);
   color: var(--libms-text-regular);}
 .id-meta b {
   color: var(--el-color-primary);}
