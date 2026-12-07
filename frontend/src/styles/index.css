@@ -442,11 +442,10 @@ body .el-overlay-message-box {
   font-weight: 400;
   color: var(--libms-text-primary);
 }
-/* 状态标签列（可借/在借/状态）：允许用 el-tag 表达多态，全站居中 */
-.cell-tag {
-  color: var(--libms-text-primary);
-}
-/* 操作列：全站居中 */
+/* 2026-12-08 外部审查 P3-01：原 .cell-tag 类已删除——全站 views 下 0 处使用（grep 实证），
+   且其注释「全站居中」与 v3 规范 §3.1「标签列左对齐」直接矛盾，留着会误导维护者。
+   表格里的标签对齐由本文件末尾的 el-tag 负边距补偿规则承担，不依赖该类。 */
+/* 操作列：左对齐（与表头同向） */
 .cell-action {
   color: var(--libms-text-primary);
 }
@@ -464,8 +463,6 @@ body .el-overlay-message-box {
    —— 必须带 body 前缀：EP 按需注入的样式晚于本文件，同特异性会被压回。 */
 body .el-table th.cell-num .cell,
 body .el-table td.cell-num .cell,
-body .el-table th.cell-tag .cell,
-body .el-table td.cell-tag .cell,
 body .el-table th.cell-action .cell,
 body .el-table td.cell-action .cell {
   text-align: left;
