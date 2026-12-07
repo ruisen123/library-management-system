@@ -93,11 +93,15 @@
       >
         <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
       </el-select>
+      <!-- 2026-12-08 外部审查 P3-03：v-model 初值是 ''，EP 把空串视为「未选中」，
+           所以即使有个 value="" 的「最新上架」选项也不会回显，界面只显示「请选择」，
+           读者看不出这个下拉是排序。补 placeholder 说明用途（默认排序仍是最新上架）。 -->
       <el-select
         v-model="query.sort"
         size="large"
         class="search-sort"
         data-testid="search-sort"
+        placeholder="排序方式"
         @change="searchNow"
       >
         <el-option label="最新上架" value="" />
@@ -169,7 +173,13 @@
       </article>
     </div>
 
-    <el-empty v-else description="没有找到符合条件的图书，换个关键词试试" />
+    <!-- 2026-12-08 外部审查 P3-04：原空态只有文案没有动作，读者得手动清空搜索框和下拉。
+         对照 docs/06 §4.4「搜索无结果 → 说明可以怎么改 + 清空按钮」，项目内 MyBorrow 已有先例。 -->
+    <el-empty v-else description="没有找到符合条件的图书，换个关键词试试">
+      <el-button v-if="hasFilter" data-testid="search-clear" @click="clearFilters">
+        清空筛选
+      </el-button>
+    </el-empty>
 
     <div class="pager">
       <el-pagination
@@ -516,6 +526,18 @@ function searchNow() {
 }
 
 function onSizeChange() {
+  query.page = 1
+  loadList()
+}
+
+/** 是否设置了任一筛选条件（决定空态里要不要显示「清空筛选」按钮） */
+const hasFilter = computed(() => !!(query.keyword || query.categoryId || query.sort))
+
+/** 一键复位全部筛选并重查（空态里的「清空筛选」） */
+function clearFilters() {
+  query.keyword = ''
+  query.categoryId = ''
+  query.sort = ''
   query.page = 1
   loadList()
 }
