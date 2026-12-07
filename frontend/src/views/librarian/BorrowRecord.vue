@@ -6,7 +6,7 @@
       subtitle="按读者、书名与日期筛选历史借阅；预约队列可查看排队位置并回收过期预约"
     />
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <el-tabs v-model="tab" @tab-change="onTabChange">
         <!-- ============ 借阅记录 ============ -->
         <el-tab-pane label="借阅记录" name="records">

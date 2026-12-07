@@ -5,7 +5,7 @@
        原页面只有一张描述表格、连封面都没有；现为「找书页弹窗的超集」：
        封面 / 分类标签 / 三个数字卡 / 元信息 / 简介，另加同类图书推荐。 -->
   <div v-loading="loading" class="libms-page">
-    <div class="page-card detail-card">
+    <div class="page-card detail-card libms-card">
       <div class="toolbar">
         <el-button @click="goBack">
           <el-icon><ArrowLeft /></el-icon>&nbsp;返回检索

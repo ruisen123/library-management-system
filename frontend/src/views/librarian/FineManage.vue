@@ -6,7 +6,7 @@
       subtitle="逾期罚金由还书自动登记，线下收取后在此标记已缴；破损与遗失赔偿在「借还办理」登记"
     />
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <div class="toolbar">
         <el-select v-model="query.status" placeholder="缴纳状态" clearable style="width: 150px">
           <el-option label="未缴" :value="1" />

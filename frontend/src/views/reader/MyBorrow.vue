@@ -6,7 +6,7 @@
       subtitle="在借可续借、预约可取消；罚金由馆员收款后标记已缴，缴纳后自动解除借阅限制"
     />
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <el-tabs v-model="tab" data-testid="myborrow-tabs" @tab-change="onTabChange">
         <!-- ============ 在借 ============ -->
         <el-tab-pane label="在借" name="borrowing">

@@ -6,7 +6,7 @@
       subtitle="维护馆藏图书的书目、库存与封面；支持按模板批量导入与报表导出"
     />
 
-    <div class="page-card">
+    <div class="page-card libms-card">
       <!-- 筛选与档案操作分区：左查询右操作，同一行内两组 -->
       <div class="toolbar">
         <div class="filter-group">
