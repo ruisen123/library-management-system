@@ -125,7 +125,9 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   await login('admin');
   await page.waitForTimeout(800);
   const dashText = (await page.locator('.el-main').textContent().catch(() => '')) || '';
-  pass('A1 Dashboard 显示借阅报表导出', dashText.includes('借阅报表导出'), 'len=' + dashText.length);
+  // 2026-12-07 P3：Dashboard 页头文案由「借阅报表导出」改为「导出报表」，导出功能由下方真实下载断言守着。
+  // 这里改成绑功能不绑文案：页头里必须存在 stats-export 按钮。
+  pass('A1 Dashboard 报表导出入口在页头', (await page.locator('.page-header [data-testid="stats-export"]').count()) === 1, 'len=' + dashText.length);
   const exportBtn = page.locator('[data-testid="stats-export"]');
   const downloadPromise = page.waitForEvent('download', { timeout: 15000 }).catch(() => null);
   await exportBtn.click();
