@@ -439,26 +439,33 @@ function renderTrend(data) {
 function renderPie(data) {
   pieChart?.dispose()
   pieChart = echarts.init(pieRef.value)
+  // 2026-12-08 外部审查 + 4x 截图确认：扇区内标签在 286px 窄卡片下会被裁——
+  // 橙色块「33.33%」首位字符落进内圈/扇区外（白字白底）显示成「3.33%」，差 10 倍。
+  // 内外两侧都试过（外侧被卡片裁、内侧被扇区裁），根因是「文字宽度 > 该位置可用宽度」。
+  // 结论：扇区上不画标签，占比并入底部图例——图例有独立空间，任何尺寸都不会裁，且信息不丢。
+  const total = data.reduce((s, d) => s + (Number(d.value) || 0), 0) || 1
+  const pctOf = (v) => ((Number(v) || 0) / total * 100).toFixed(1) + '%'
   pieChart.setOption({
-    tooltip: { trigger: 'item' },
-    legend: { bottom: 0, icon: 'circle', itemWidth: 8 },
+    tooltip: { trigger: 'item', formatter: (p) => p.name + '：' + p.value + ' 笔（' + p.percent + '%）' },
+    legend: {
+      bottom: 0,
+      icon: 'circle',
+      itemWidth: 8,
+      itemHeight: 8,
+      textStyle: { fontSize: 10 },
+      // 图例直接给出「名称 + 占比」，替代原先画在扇区上的百分比
+      formatter: (name) => {
+        const it = data.find((d) => d.name === name)
+        return it ? name + ' ' + pctOf(it.value) : name
+      }
+    },
     color: CHART_PALETTE,
     series: [
       {
         type: 'pie',
-        // 2026-12-07 P3：卡片缩到 1fr（约 326px）后，'{b}\n{d}%' 的分类名放不下被截断
-        // （截图实测「文学 37.5%」只剩「3」）。分类名已由底部图例给出，标签只留百分比。
-        // 2026-12-07 P3 二次修：外侧标签仍被裁（实测「37...」）。canvas 仅 286px 宽，外侧引线没空间，
-        // 改为内侧标签（position: inside）——不依赖卡片外部空间，窄卡片下永远不会被裁。
         radius: ['46%', '70%'],
-        center: ['50%', '44%'],
-        label: {
-          formatter: '{d}%',
-          position: 'inside',
-          fontSize: 12,
-          color: token('--libms-text-inverse', '#fff'),
-          fontWeight: 600
-        },
+        center: ['50%', '42%'],
+        label: { show: false },
         labelLine: { show: false },
         data
       }

@@ -68,14 +68,56 @@ const list = ref([])
 const total = ref(0)
 const query = reactive({ page: 1, size: 10, keyword: '' })
 
-// 操作类型映射：已知类型转中文，未知类型原样展示
+// 操作类型映射：与后端实际写出的 34 种类型一一对应（2026-12-08 按 backend 全量 grep 核对）
+// 覆盖范围：AuthServiceImpl / BookServiceImpl / UserServiceImpl / CategoryServiceImpl /
+//          PublisherServiceImpl / NoticeServiceImpl / ReservationServiceImpl /
+//          BorrowServiceImpl / FineServiceImpl / NotificationController / NotificationServiceImpl
+// 未列出的类型仍回退显示原码（防御未来新增，但新增时应同步补这里）
 const OP_MAP = {
+  // 认证
   LOGIN: '登录',
+  LOGIN_FAIL: '登录失败',
+  LOGIN_LOCKED: '账号锁定',
+  // 借还
   BORROW: '借书',
   RETURN: '还书',
   RENEW: '续借',
+  // 罚金
   PAY: '罚金缴纳',
-  COMPENSATE: '赔偿登记'
+  COMPENSATE: '赔偿登记',
+  // 图书
+  BOOK_ADD: '图书新增',
+  BOOK_UPDATE: '图书编辑',
+  BOOK_DELETE: '图书删除',
+  BOOK_IMPORT: '批量导入',
+  // 账号
+  USER_ADD: '账号新增',
+  USER_UPDATE: '账号编辑',
+  USER_DELETE: '账号删除',
+  USER_STATUS: '账号状态变更',
+  RESET_PASSWORD: '重置密码',
+  UPDATE_PASSWORD: '修改密码',
+  UPDATE_PROFILE: '修改资料',
+  // 分类
+  CATEGORY_ADD: '分类新增',
+  CATEGORY_UPDATE: '分类编辑',
+  CATEGORY_DELETE: '分类删除',
+  // 出版社
+  PUBLISHER_ADD: '出版社新增',
+  PUBLISHER_UPDATE: '出版社编辑',
+  PUBLISHER_DELETE: '出版社删除',
+  // 公告
+  NOTICE_ADD: '公告发布',
+  NOTICE_UPDATE: '公告编辑',
+  NOTICE_DELETE: '公告删除',
+  // 预约
+  RESERVE: '预约',
+  RESERVE_CANCEL: '取消预约',
+  RESERVE_FULFILL: '预约到书',
+  // 通知
+  NOTIFICATION_SCAN: '通知补扫',
+  NOTIFICATION_READ: '通知已读',
+  NOTIFICATION_READ_ALL: '通知全部已读'
 }
 const opText = (o) => OP_MAP[o] || o || ''
 
