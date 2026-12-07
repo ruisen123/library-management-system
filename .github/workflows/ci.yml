@@ -78,7 +78,25 @@ jobs:
         with:
           node-version: '20'
       - name: 安装 MySQL 客户端
-        run: sudo apt-get update && sudo apt-get install -y mysql-client
+        # 2026-12-08：原写法 `apt-get update && apt-get install -y mysql-client` 从 CI #53 起连续失败，
+        # 而 CI #52（c572983，12-03）同一步是通的——期间 ci.yml 未改动，是 ubuntu-latest 镜像滚动升级
+        # 导致包名/apt 源漂移。改为多级回退：update 失败不阻断（`|| true`），install 依次尝试常见包名，
+        # 最后用 `mysql --version` 明确验证，避免"装了个寂寞"却在后面才炸。
+        run: |
+          sudo apt-get update -y || true
+          ok=0
+          for pkg in mysql-client default-mysql-client mysql-client-8.0 mysql-client-core-8.0 mariadb-client; do
+            if sudo apt-get install -y "$pkg"; then
+              echo "installed: $pkg"
+              ok=1
+              break
+            fi
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::所有候选 mysql 客户端包都装不上"
+            exit 1
+          fi
+          mysql --version
       - name: 后端编译打包
         working-directory: backend
         run: mvn -B -DskipTests package
