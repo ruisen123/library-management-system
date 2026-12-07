@@ -113,7 +113,13 @@ async function loginRole(page, tid) {
   await loginRole(page, 'quick-login-admin');
   await page.goto(BASE + '/dashboard', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1000);
-  const rangeInputs = page.locator('.report-actions .el-range-editor input');
+  // 2026-12-08：原来绑 .report-actions（报表卡片内的布局类名）。2026-12-07 UI 重排把
+  // 报表导出从页尾卡片移到 PageHeader 后，该类名不再存在，此处等 30s 超时、套件 exit 2
+  // （CI 的 regression job 因此变红）。
+  // 试着加 data-testid 也不行——element-plus 的 el-date-picker 不透传 attrs 到根元素，
+  // 实测 document.querySelectorAll('[data-testid="stats-range"]').length === 0。
+  // 最终绑控件类型：本页（Dashboard）只有这一个日期范围控件，选择器唯一。
+  const rangeInputs = page.locator('.el-range-editor input');
   await rangeInputs.nth(0).fill('2020-01-01');
   await rangeInputs.nth(1).fill('2026-10-23');
   await page.keyboard.press('Enter');

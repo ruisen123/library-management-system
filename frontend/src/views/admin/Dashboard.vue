@@ -4,6 +4,10 @@
     <!-- 页头：标题 + 副标题 + 右侧操作（报表导出与巡检从页尾上移到此处） -->
     <PageHeader title="数据总览" subtitle="馆藏、借阅与数据健康的实时概览">
       <template #extra>
+        <!-- 2026-12-07 P3 重排：报表导出与巡检从页尾卡片上移到页头右侧。
+             注意：element-plus 的 el-date-picker 不透传 data-testid 到根元素（实测挂上后
+             查询结果为 0），所以测试脚本用 .el-range-editor input 定位——本页只有这一个
+             日期范围控件，选择器唯一。 -->
         <el-date-picker
           v-model="exportRange"
           type="daterange"
