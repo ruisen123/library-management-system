@@ -1,128 +1,148 @@
 <template>
   <!-- 用户管理：读者账号 / 管理员账号 双 Tab -->
-  <div v-loading="loading" class="page-card">
-    <div class="card-title">用户管理</div>
+  <div v-loading="loading" class="libms-page">
+    <PageHeader
+      title="用户管理"
+      subtitle="维护读者与馆员账号：冻结启用、重置密码、读者借阅额度与证件有效期"
+    />
 
-    <el-tabs v-model="tab" @tab-change="loadList">
-      <!-- ============ 读者账号 ============ -->
-      <el-tab-pane label="读者账号" name="reader">
-        <div class="toolbar">
-          <el-input
-            v-model="query.keyword"
-            placeholder="姓名 / 证号 / 登录名"
-            clearable
-            @keyup.enter="loadList"
-          >
-            <template #prefix
-              ><el-icon><Search /></el-icon
-            ></template>
-          </el-input>
-          <el-select v-model="query.status" placeholder="账号状态" clearable style="width: 140px">
-            <el-option label="正常" :value="1" />
-            <el-option label="冻结" :value="0" />
-          </el-select>
-          <el-button type="primary" @click="loadList">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
-          <div style="flex: 1"></div>
-          <el-button type="primary" @click="openDialog(null)">
-            <el-icon><Plus /></el-icon>&nbsp;新增读者
-          </el-button>
-        </div>
+    <div class="page-card">
+      <el-tabs v-model="tab" @tab-change="loadList">
+        <!-- ============ 读者账号 ============ -->
+        <el-tab-pane label="读者账号" name="reader">
+          <div class="toolbar">
+            <el-input
+              v-model="query.keyword"
+              placeholder="姓名 / 证号 / 登录名"
+              clearable
+              @keyup.enter="loadList"
+            >
+              <template #prefix><el-icon><Search /></el-icon></template>
+            </el-input>
+            <el-select v-model="query.status" placeholder="账号状态" clearable style="width: 140px">
+              <el-option label="正常" :value="1" />
+              <el-option label="冻结" :value="0" />
+            </el-select>
+            <el-button @click="loadList">查询</el-button>
+            <el-button @click="resetQuery">重置</el-button>
+            <div style="flex: 1"></div>
+            <el-button type="primary" @click="openDialog(null)">
+              <el-icon><Plus /></el-icon>&nbsp;新增读者
+            </el-button>
+          </div>
 
-        <el-table :data="list" stripe>
-          <el-table-column prop="readerNo" label="读者证号" width="120" />
-          <el-table-column prop="realName" label="姓名" min-width="90" />
-          <el-table-column label="性别" width="70" align="center">
-            <template #default="{ row }">{{ genderText(row.gender) }}</template>
-          </el-table-column>
-          <el-table-column prop="phone" label="联系电话" min-width="130" />
-          <el-table-column label="在借 / 额度" width="100" align="center">
-            <template #default="{ row }">
-              <el-tag v-if="row.borrowedCount > 0" type="warning" effect="plain"
-                >{{ row.borrowedCount }}/{{ row.borrowLimit ?? 5 }}</el-tag
-              >
-              <span v-else>0/{{ row.borrowLimit ?? 5 }}</span>
+          <el-table :data="list" stripe>
+            <el-table-column prop="readerNo" label="读者证号" width="100" class-name="cell-secondary" />
+            <el-table-column prop="realName" label="姓名" min-width="96" class-name="cell-primary" />
+            <el-table-column label="性别" width="56" class-name="cell-secondary">
+              <template #default="{ row }">{{ genderText(row.gender) }}</template>
+            </el-table-column>
+            <el-table-column prop="phone" label="联系电话" min-width="120" class-name="cell-secondary" />
+            <el-table-column label="在借 / 额度" width="100" class-name="cell-num">
+              <template #default="{ row }">
+                <!-- 统一用 tag：原来「已借」是 tag、「未借」是纯 span，tag 的左右内边距
+                     让两者左边缘差 16px（2026-12-08 对齐实测）；现在只靠颜色区分 -->
+                <el-tag
+                  :type="row.borrowedCount > 0 ? 'warning' : 'info'"
+                  effect="plain"
+                  size="small"
+                  >{{ row.borrowedCount }}/{{ row.borrowLimit ?? 5 }}</el-tag
+                >
+              </template>
+            </el-table-column>
+            <el-table-column
+              prop="email"
+              label="通知邮箱"
+              min-width="200"
+              show-overflow-tooltip
+              class-name="cell-secondary"
+            >
+              <template #default="{ row }">
+                <span v-if="row.email">{{ row.email }}</span>
+                <span v-else class="cell-empty">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="76">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">{{
+                  userStatusText(row.status)
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="createTime" label="开户时间" width="160" class-name="cell-secondary" />
+            <el-table-column label="操作" width="200">
+              <template #default="{ row }">
+                <el-button v-if="row.status === 1" link type="danger" @click="toggleStatus(row)"
+                  >冻结</el-button
+                >
+                <el-button v-else link type="success" @click="toggleStatus(row)">启用</el-button>
+                <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
+                <el-button link @click="resetPwd(row)">重置密码</el-button>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <el-empty description="还没有读者账号，点右上角「新增读者」建立第一个" :image-size="120" />
             </template>
-          </el-table-column>
-          <el-table-column prop="email" label="通知邮箱" min-width="170" show-overflow-tooltip>
-        <template #default="{ row }">
-          <span v-if="row.email">{{ row.email }}</span>
-          <span v-else class="cell-empty">—</span>
-        </template>
-      </el-table-column>
-          <el-table-column label="状态" width="80" align="center">
-            <template #default="{ row }">
-              <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">{{
-                userStatusText(row.status)
-              }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="createTime" label="开户时间" width="170" />
-          <el-table-column label="操作" width="180">
-            <template #default="{ row }">
-              <el-button v-if="row.status === 1" link type="danger" @click="toggleStatus(row)"
-                >冻结</el-button
-              >
-              <el-button v-else link type="success" @click="toggleStatus(row)">启用</el-button>
-              <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-              <el-button link @click="resetPwd(row)">重置密码</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        <div class="pager">
-          <el-pagination
-            v-model:current-page="query.page"
-            v-model:page-size="query.size"
-            :total="total"
-            :page-sizes="[10, 20, 50]"
-            layout="total, sizes, prev, pager, next"
-            @current-change="loadList"
-            @size-change="loadList"
-          />
-        </div>
-      </el-tab-pane>
+          </el-table>
+          <div class="pager">
+            <el-pagination
+              v-model:current-page="query.page"
+              v-model:page-size="query.size"
+              :total="total"
+              :page-sizes="[10, 20, 50]"
+              layout="total, sizes, prev, pager, next"
+              @current-change="loadList"
+              @size-change="loadList"
+            />
+          </div>
+        </el-tab-pane>
 
-      <!-- ============ 管理员账号 ============ -->
-      <el-tab-pane label="管理员账号" name="admin">
-        <div class="toolbar">
-          <span class="toolbar-note">管理员 / 馆员账号全量展示，不分页</span>
-          <div style="flex: 1"></div>
-          <el-button type="primary" @click="openDialog(null, 'staff')">
-            <el-icon><Plus /></el-icon>&nbsp;新增管理员
-          </el-button>
-        </div>
-        <el-table :data="staffList" stripe>
-          <el-table-column prop="username" label="登录名" min-width="140" />
-          <el-table-column prop="realName" label="姓名" min-width="120" />
-          <el-table-column label="角色" min-width="130">
-            <template #default="{ row }">{{ roleText(row.role) }}</template>
-          </el-table-column>
-          <el-table-column prop="phone" label="联系电话" min-width="140" />
-          <el-table-column label="状态" width="90" align="center">
-            <template #default="{ row }">
-              <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">{{
-                userStatusText(row.status)
-              }}</el-tag>
+        <!-- ============ 管理员账号 ============ -->
+        <el-tab-pane label="管理员账号" name="admin">
+          <div class="toolbar">
+            <span class="toolbar-note">管理员 / 馆员账号全量展示，不分页</span>
+            <div style="flex: 1"></div>
+            <el-button type="primary" @click="openDialog(null, 'staff')">
+              <el-icon><Plus /></el-icon>&nbsp;新增管理员
+            </el-button>
+          </div>
+          <el-table :data="staffList" stripe>
+            <el-table-column prop="username" label="登录名" min-width="150" class-name="cell-secondary" />
+            <el-table-column prop="realName" label="姓名" min-width="120" class-name="cell-primary" />
+            <el-table-column label="角色" min-width="130" class-name="cell-secondary">
+              <template #default="{ row }">{{ roleText(row.role) }}</template>
+            </el-table-column>
+            <el-table-column prop="phone" label="联系电话" min-width="120" class-name="cell-secondary" />
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">{{
+                  userStatusText(row.status)
+                }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="createTime" label="创建时间" width="170" class-name="cell-secondary" />
+            <el-table-column label="操作" width="170">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
+                <el-button link @click="resetPwd(row)">重置密码</el-button>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <el-empty description="还没有馆员账号，点右上角「新增管理员」建立第一个" :image-size="120" />
             </template>
-          </el-table-column>
-          <el-table-column prop="createTime" label="创建时间" width="170" />
-          <el-table-column label="操作" width="150">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-              <el-button link @click="resetPwd(row)">重置密码</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </el-tab-pane>
-    </el-tabs>
+          </el-table>
+        </el-tab-pane>
+      </el-tabs>
+    </div>
 
-    <!-- 新增 / 编辑弹窗 -->
+    <!-- 新增 / 编辑弹窗：字段较多，按「基本账号 / 联系方式 / 借阅权限」三组分区 -->
     <el-dialog
       v-model="dialog.visible"
       :title="dialog.form.id ? '编辑用户' : '新增用户'"
       width="560px"
     >
       <el-form :model="dialog.form" label-width="90px">
+        <div class="form-section">基本账号</div>
         <el-form-item label="登录名" required>
           <el-input v-model="dialog.form.username" :disabled="!!dialog.form.id" />
         </el-form-item>
@@ -138,13 +158,27 @@
             <el-radio value="LIBRARIAN">图书管理员</el-radio>
           </el-radio-group>
         </el-form-item>
+        <el-form-item label="性别">
+          <el-radio-group v-model="dialog.form.gender">
+            <el-radio :value="0">未知</el-radio>
+            <el-radio :value="1">男</el-radio>
+            <el-radio :value="2">女</el-radio>
+          </el-radio-group>
+        </el-form-item>
+
+        <div class="form-section">联系方式</div>
         <el-form-item label="联系电话">
           <el-input v-model="dialog.form.phone" />
         </el-form-item>
         <el-form-item label="通知邮箱">
           <el-input v-model="dialog.form.email" placeholder="可选，用于到期/预约邮件提醒" />
         </el-form-item>
+        <el-form-item v-if="dialog.form.role === 'READER'" label="邮件通知">
+          <el-switch v-model="dialog.form.emailNotify" :active-value="1" :inactive-value="0" />
+        </el-form-item>
+
         <template v-if="dialog.form.role === 'READER'">
+          <div class="form-section">借阅权限</div>
           <el-form-item label="可借上限">
             <el-input-number
               v-model="dialog.form.borrowLimit"
@@ -177,16 +211,6 @@
             />
           </el-form-item>
         </template>
-        <el-form-item v-if="dialog.form.role === 'READER'" label="邮件通知">
-          <el-switch v-model="dialog.form.emailNotify" :active-value="1" :inactive-value="0" />
-        </el-form-item>
-        <el-form-item label="性别">
-          <el-radio-group v-model="dialog.form.gender">
-            <el-radio :value="0">未知</el-radio>
-            <el-radio :value="1">男</el-radio>
-            <el-radio :value="2">女</el-radio>
-          </el-radio-group>
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialog.visible = false">取消</el-button>
@@ -199,6 +223,7 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { listUsers, addUser, updateUser, toggleUserStatus, resetPassword } from '@/api/user'
 import { msg } from '@/utils/message'
 import { genderText, userStatusText, roleText } from '@/utils/dict'
@@ -358,10 +383,5 @@ loadList()
 .toolbar-note {
   font-size: 12px;
   color: var(--libms-text-secondary);
-}
-.form-hint {
-  margin-left: 8px;
-  font-size: 12px;
-  color: #909399;
 }
 </style>

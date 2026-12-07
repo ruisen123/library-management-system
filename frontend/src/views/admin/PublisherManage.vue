@@ -1,26 +1,36 @@
 <template>
   <!-- 出版社管理：出版社列表 + 新增 / 编辑 / 删除 -->
-  <div v-loading="loading" class="page-card">
-    <div class="card-title">出版社管理</div>
+  <div v-loading="loading" class="libms-page">
+    <PageHeader title="出版社管理" subtitle="维护出版社档案，新增图书时从这里选择出版社">
+      <template #extra>
+        <el-button type="primary" @click="openDialog(null)">
+          <el-icon><Plus /></el-icon>&nbsp;新增出版社
+        </el-button>
+      </template>
+    </PageHeader>
 
-    <div class="toolbar">
-      <div style="flex: 1"></div>
-      <el-button type="primary" @click="openDialog(null)">
-        <el-icon><Plus /></el-icon>&nbsp;新增出版社
-      </el-button>
-    </div>
-
-    <el-table :data="list" stripe>
-      <el-table-column prop="name" label="出版社名称" min-width="200" />
-      <el-table-column prop="contact" label="联系方式" width="120" />
-      <el-table-column prop="address" label="地址" min-width="220" show-overflow-tooltip />
-      <el-table-column label="操作" width="140">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-          <el-button link type="danger" @click="removePublisher(row)">删除</el-button>
+    <div class="page-card">
+      <el-table :data="list" stripe>
+        <el-table-column prop="name" label="出版社名称" min-width="280" class-name="cell-primary" />
+        <el-table-column prop="contact" label="联系方式" width="120" class-name="cell-secondary" />
+        <el-table-column
+          prop="address"
+          label="地址"
+          min-width="320"
+          show-overflow-tooltip
+          class-name="cell-secondary"
+        />
+        <el-table-column label="操作" width="110">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
+            <el-button link type="danger" @click="removePublisher(row)">删除</el-button>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <el-empty description="还没有出版社，点右上角「新增出版社」建立第一个" :image-size="120" />
         </template>
-      </el-table-column>
-    </el-table>
+      </el-table>
+    </div>
 
     <!-- 新增 / 编辑弹窗 -->
     <el-dialog
@@ -28,7 +38,7 @@
       :title="dialog.form.id ? '编辑出版社' : '新增出版社'"
       width="520px"
     >
-      <el-form ref="formRef" :model="dialog.form" :rules="rules" label-width="80px">
+      <el-form ref="formRef" :model="dialog.form" :rules="rules" label-width="90px">
         <el-form-item label="出版社名称" prop="name">
           <el-input v-model="dialog.form.name" maxlength="100" placeholder="请输入出版社名称" />
         </el-form-item>
@@ -50,6 +60,7 @@
 <script setup>
 import { ref, reactive } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { listPublishers, addPublisher, updatePublisher, deletePublisher } from '@/api/publisher'
 import { msg } from '@/utils/message'
 

@@ -31,7 +31,8 @@ const collapsed = ref(false) // 侧边栏折叠状态
 // 在它里面取不到组件状态，所以把宽度写到 :root 变量上，由全局样式使用。
 // 取值与 Sidebar.vue 中 el-aside 的 width 保持一致（展开 240px / 折叠 64px）。
 watchEffect(() => {
-  document.documentElement.style.setProperty('--libms-aside-w', collapsed.value ? '64px' : '240px')
+  // 2026-12-07 P2：展开宽度 240 → 232，与 Sidebar.vue 的 el-aside width 保持一致
+  document.documentElement.style.setProperty('--libms-aside-w', collapsed.value ? '64px' : '232px')
 })
 onBeforeUnmount(() => {
   document.documentElement.style.removeProperty('--libms-aside-w')
@@ -43,11 +44,11 @@ onBeforeUnmount(() => {
   height: 100vh;
 }
 .layout-main {
-  /* 32px = 原 24px + 8px：与 styles/index.css 里 body margin 归零配套，
-     保证内容卡片的左边距与改动前一致（改动前是 8px body margin + 24px 内边距） */
-  padding: 32px;
+  /* 2026-12-07 P2：内边距 32px → --libms-page-padding（20px，≥1600px 宽屏 24px）
+     侧栏收窄 8px 后内容区更宽，页边距相应收紧；顶栏 60 → 56px 故高度同步 */
+  padding: var(--libms-page-padding);
   background: var(--libms-bg);
   overflow-y: auto;
-  height: calc(100vh - 60px);
+  height: calc(100vh - 56px);
 }
 </style>

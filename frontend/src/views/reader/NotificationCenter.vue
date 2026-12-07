@@ -1,9 +1,11 @@
 <template>
   <!-- 消息中心：读者本人的站内通知（预约到书 / 到期 / 逾期 / 罚金 / 证件到期 / 欢迎） -->
-  <div class="page-card" data-testid="notification-page">
-    <div class="notify-head">
-      <div class="card-title">消息中心</div>
-      <div class="notify-head__right">
+  <div class="libms-page" data-testid="notification-page">
+    <PageHeader
+      title="消息中心"
+      subtitle="预约到书、借阅到期、逾期与证件到期等提醒都会出现在这里；点任意一条查看全文"
+    >
+      <template #extra>
         <span class="notify-unread">未读 {{ unreadCount }}</span>
         <el-button
           link
@@ -13,53 +15,62 @@
           @click="readAll"
           >全部已读</el-button
         >
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
-    <el-tabs v-model="tab" class="notify-tabs" @tab-change="onTabChange">
-      <el-tab-pane label="全部" name="all" />
-      <el-tab-pane label="仅未读" name="unread" />
-    </el-tabs>
+    <div class="page-card">
+      <el-tabs v-model="tab" class="notify-tabs" @tab-change="onTabChange">
+        <el-tab-pane label="全部" name="all" />
+        <el-tab-pane label="仅未读" name="unread" />
+      </el-tabs>
 
-    <!-- 2026-11-18 P4：消息属阅读型内容，给阅读宽度上限（窄屏自动回落，不写死） -->
-    <div v-loading="loading" class="notify-list notify-wrap">
-      <div
-        v-for="n in list"
-        :key="n.id"
-        class="notify-item"
-        :class="{ 'is-unread': n.readFlag === 0 }"
-        data-testid="notification-item"
-        @click="openItem(n)"
-      >
-        <span class="notify-dot" v-if="n.readFlag === 0"></span>
-        <div class="notify-main">
-          <div class="notify-title-row">
-            <el-tag :type="tagType(n.type)" size="small" effect="light">{{ typeText(n.type) }}</el-tag>
-            <span class="notify-title">{{ n.title }}</span>
+      <!-- 消息属阅读型内容，给阅读宽度上限（窄屏自动回落，不写死） -->
+      <div v-loading="loading" class="notify-list notify-wrap">
+        <div
+          v-for="n in list"
+          :key="n.id"
+          class="notify-item"
+          :class="{ 'is-unread': n.readFlag === 0 }"
+          data-testid="notification-item"
+          @click="openItem(n)"
+        >
+          <span v-if="n.readFlag === 0" class="notify-dot"></span>
+          <div class="notify-main">
+            <div class="notify-title-row">
+              <el-tag :type="tagType(n.type)" size="small" effect="light">{{
+                typeText(n.type)
+              }}</el-tag>
+              <span class="notify-title">{{ n.title }}</span>
+            </div>
+            <p class="notify-content">{{ n.content }}</p>
+            <span class="notify-time">{{ n.createTime }}</span>
           </div>
-          <p class="notify-content">{{ n.content }}</p>
-          <span class="notify-time">{{ n.createTime }}</span>
         </div>
+        <el-empty
+          v-if="!loading && !list.length"
+          description="还没有收到通知；预约到书、借阅到期等提醒会自动出现在这里"
+          :image-size="120"
+        />
       </div>
-      <el-empty v-if="!loading && !list.length" description="暂无消息" />
-    </div>
 
-    <div v-if="total > 0" class="pager">
-      <el-pagination
-        v-model:current-page="query.page"
-        v-model:page-size="query.size"
-        :total="total"
-        :page-sizes="[10, 20, 50]"
-        layout="total, sizes, prev, pager, next"
-        @current-change="load"
-        @size-change="onSizeChange"
-      />
+      <div v-if="total > 0" class="pager">
+        <el-pagination
+          v-model:current-page="query.page"
+          v-model:page-size="query.size"
+          :total="total"
+          :page-sizes="[10, 20, 50]"
+          layout="total, sizes, prev, pager, next"
+          @current-change="load"
+          @size-change="onSizeChange"
+        />
+      </div>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { useRouter } from 'vue-router'
 import { listNotifications, markNotificationRead, markAllNotificationsRead } from '@/api/notification'
 import { useNotificationStore } from '@/stores/notification'
@@ -141,19 +152,9 @@ onMounted(load)
 </script>
 
 <style scoped>
-.notify-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.notify-head__right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 .notify-unread {
-  font-size: 12.5px;
-  color: #8a94a6;
+  font-size: var(--libms-font-aux);
+  color: var(--libms-text-secondary);
 }
 /* 阅读宽度上限：消息正文超宽屏一行过长难以扫读（窄屏不足此宽时自动回落） */
 .notify-wrap {
@@ -166,12 +167,12 @@ onMounted(load)
   display: flex;
   gap: 10px;
   padding: 14px 12px;
-  border-bottom: 1px solid #eef2f7;
+  border-bottom: 1px solid var(--libms-border-light);
   cursor: pointer;
   transition: background 0.15s;
 }
 .notify-item:hover {
-  background: #f7fbff;
+  background: var(--libms-bg-subtle);
 }
 .notify-dot {
   flex-shrink: 0;
@@ -179,7 +180,7 @@ onMounted(load)
   height: 8px;
   margin-top: 6px;
   border-radius: 50%;
-  background: #f56c6c;
+  background: var(--el-color-danger);
 }
 .notify-main {
   min-width: 0;
@@ -193,20 +194,22 @@ onMounted(load)
 .notify-title {
   font-size: 14px;
   font-weight: 600;
-  color: #16324f;
+  color: var(--libms-text-primary);
 }
 .is-unread .notify-title {
-  color: #0f2540;
+  font-weight: 700;
 }
 .notify-content {
   margin: 6px 0 4px;
   font-size: 13px;
   line-height: 1.7;
-  color: #5c7189;
+  color: var(--libms-text-regular);
 }
 .notify-time {
-  font-size: 12px;
-  color: #a4adb9;
+  font-size: var(--libms-font-aux);
+  /* 时间戳虽是辅助信息，但 placeholder 档在白底上只有 1.6:1 对比度、读不清；
+     降到 secondary 档约 3.5:1，既弱于正文又足够可读（同 rank badge 的对比度教训） */
+  color: var(--libms-text-secondary);
 }
 .pager {
   margin-top: 14px;

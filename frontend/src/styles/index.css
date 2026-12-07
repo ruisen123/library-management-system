@@ -7,7 +7,7 @@
 
 /* 1. 设计变量（项目 --libms-* 与 Element --el-* 配套；组件内禁止再写死近似色） */
 :root {
-  /* —— Element Plus 主色覆盖（含浅色阶/深色阶派生，保持原值） —— */
+  /* —— Element Plus 主色覆盖（保留知识蓝 #2B6CB0，作者 2026-12-07 裁定） —— */
   --el-color-primary: #2b6cb0;
   --el-color-primary-light-3: #5a8cc6;
   --el-color-primary-light-5: #8ab1d9;
@@ -15,26 +15,46 @@
   --el-color-primary-light-8: #d6e4f5;
   --el-color-primary-light-9: #ebf3fb;
   --el-color-primary-dark-2: #22568d;
+  /* warning / success 的浅色档（2026-12-07 P5 补齐）
+     —— 原项目只手写了 primary 的 light 系列；warning/success 若依赖 EP 按需注入，
+        在只用到部分组件时可能拿不到变量，var() 会解析为空导致背景透明。
+     —— 取值与 EP 官方 sass mix(#fff, base, N×10%) 结果一致。 */
+  --el-color-warning-light-5: #f3d19e;
+  --el-color-warning-light-9: #fdf6ec;
+  --el-color-success-light-5: #b3e19d;
+  --el-color-success-light-9: #f0f9eb;
+  --el-color-danger-light-5: #fab6b6;
+  --el-color-danger-light-9: #fef0f0;
+  /* dark-2 档：用于「文字形态的语义色」（tag 文字、link 按钮），
+     —— 语义色本体对白底只有 2.2~2.9:1，作为文字读不清；dark-2 为 3.2~4.4:1。
+     —— 取值 = EP 官方 sass mix(#000, base, 20%) 结果。 */
+  --el-color-warning-dark-2: #b88230;
+  --el-color-success-dark-2: #529b2e;
+  --el-color-danger-dark-2: #c45656;
 
   /* —— 品牌色 —— */
-  --libms-aside: #1f3552; /* 侧边栏深墨蓝 */
-  --libms-aside-deep: #182a42; /* 侧栏品牌区更深一档 */
+  --libms-text-inverse: #ffffff; /* 主色底上的反白文字（排名徽标等） */
+  --libms-aside: #1f3552; /* 深墨蓝：P2 侧栏改浅色后仅 Login.vue:456 文字色仍在用，保留 */
   --libms-secondary: #2c7a7b; /* 辅色青墨绿 */
   --libms-accent: #c05621; /* 强调暖赭橙 */
 
   /* —— 文字色阶（docs/06 §2.3：一级/二级/三级/禁用） —— */
   --libms-text-primary: #303133; /* 标题、主要字段、关键数据 */
   --libms-text-regular: #606266; /* 表格正文、表单值、主要说明 */
-  --libms-text-secondary: #909399; /* 辅助文字上限：时间、证号等次级元信息 */
-  --libms-text-placeholder: #c0c4cc; /* 禁用/占位 */
+  /* 次要文字：2026-12-08 全站对比度审计后由 #909399 调深
+     —— 原值在 #f5f6f8/#f8f9fb 浅底上只有 2.85~2.92:1（低于 WCAG 3:1），
+        影响每页副标题、表格次列、统计标签；调深后 4.47~4.83:1。 */
+  --libms-text-secondary: #6b7280; /* 次级元信息：时间、证号、作者、位置 */
+  /* 占位符：原 #c0c4cc 对白底仅 1.75:1，输入框提示几乎看不见；调深后 3.17:1 */
+  --libms-text-placeholder: #8a919f; /* 输入框占位符、禁用态 */
 
-  /* —— 背景与边框 —— */
-  --libms-bg: #f5f7fa; /* 页面画布 */
+  /* —— 背景与边框（2026-12-07 P1：画布/表面/微底三档，卡片与画布拉开对比） —— */
+  --libms-bg: #f5f6f8; /* 页面画布（原 #f5f7fa 偏白，与卡片对比不足） */
   --libms-bg-card: #ffffff; /* 卡片/容器 */
-  --libms-bg-table-head: #f5f7fa; /* 表头底 */
-  --libms-border: #e4e7ed; /* 常规边框（卡片描边、分隔线） */
+  --libms-bg-subtle: #f8f9fb; /* 微底：表头、斑马纹、代码块、引导块 */
+  --libms-bg-table-head: #f8f9fb; /* 表头底 */
+  --libms-border: #e4e7ed; /* 常规边框（分隔线） */
   --libms-border-light: #ebeef5; /* 表格单元格等浅分隔 */
-
   /* —— 间距（4/8/12/16/24/32 网格，docs/06 §四） —— */
   --libms-space-xs: 4px;
   --libms-space-sm: 8px;
@@ -42,30 +62,51 @@
   --libms-space-lg: 16px;
   --libms-space-xl: 24px;
   --libms-space-2xl: 32px;
+  /* 页面级间距：内容区四周留白 / 区块间隙 */
+  --libms-page-padding: 20px;
+  --libms-page-gap: 16px;
 
-  /* —— 圆角 —— */
-  --libms-radius-control: 4px; /* 输入/按钮/下拉 */
-  --libms-radius-card: 8px; /* 卡片 */
-  --libms-radius-dialog: 8px; /* 弹窗 */
+  /* —— 圆角（P1：卡片 8→12px、控件 4→8px） —— */
+  --libms-radius-control: 8px; /* 输入/按钮/下拉 */
+  --libms-radius-card: 12px; /* 卡片 */
+  --libms-radius-dialog: 12px; /* 弹窗 */
   --libms-radius-pill: 999px; /* 状态胶囊 */
 
-  /* —— 阴影（克制两档：常态极轻 + 悬停/弹窗） —— */
-  --libms-shadow-card: 0 1px 4px rgba(31, 53, 82, 0.06);
-  --libms-shadow-pop: 0 4px 16px rgba(31, 53, 82, 0.1);
+  /* —— 阴影三档（静置 / 抬升 / 浮层），替代 1px 描边 —— */
+  --libms-shadow-card: 0 1px 2px rgb(16 24 40 / 4%), 0 2px 8px rgb(16 24 40 / 4%);
+  --libms-shadow-card-hover: 0 12px 28px rgb(16 24 40 / 8%), 0 4px 10px rgb(16 24 40 / 5%);
+  --libms-shadow-pop: 0 18px 48px rgb(15 23 42 / 18%);
 
-  /* —— 字号层级（docs/06 §三） —— */
+  /* —— 字号层级（docs/06 §三；P1 新增页标题/卡标题/次级三档） —— */
   --libms-font-title: 20px; /* 页面主标题 */
-  --libms-font-section: 16px; /* 区块/卡片标题 */
+  --libms-font-page-title: 20px; /* PageHeader 标题 */
+  --libms-font-section: 16px; /* 区块标题（历史变量，保留兼容） */
+  --libms-font-card-title: 15px; /* 卡片标题 */
   --libms-font-body: 14px; /* 正文 */
+  --libms-font-secondary: 13px; /* 次级：作者、位置、时间 */
   --libms-font-aux: 12px; /* 辅助 */
-  --libms-font-stat: 28px; /* 统计大数字 */
+  --libms-font-stat: 30px; /* 统计大数字（原 28px） */
 
-  /* 侧边栏展开宽度（折叠时由 Layout.vue 置为 64px）。弹窗按它让位，见第 9 节 */
-  --libms-aside-w: 240px;
+  /* —— 侧栏（浅色方案，P2 启用） —— */
+  --libms-sidebar-bg: #ffffff;
+  --libms-sidebar-text: #4e5969;
+  --libms-sidebar-active-bg: #e8f3ff;
+  --libms-sidebar-hover-bg: #f2f6fc;
+  --libms-sidebar-icon: #86909c;
+
+  /* 侧边栏展开宽度（折叠时由 Layout.vue 置为 64px）。弹窗按它让位，见第 10 节 */
+  --libms-aside-w: 232px;
   /* 加载遮罩底色：Element Plus 默认 #ffffffe6（90% 白），盖在本就白色的 .page-card 上，
      观感就是"整个界面一片白"。改为与页面画布同色系的半透明，让底下的表格骨架透出来。
      注意：只把颜色改成灰而不降不透明度几乎没用（实测差异仅 2.24%），必须降不透明度。 */
-  --el-mask-color: rgba(245, 247, 250, 0.5);
+  --el-mask-color: rgba(245, 246, 248, 0.5);
+}
+
+/* 宽屏进一步放开页边距（内容区更宽时留白同步加大） */
+@media (min-width: 1600px) {
+  :root {
+    --libms-page-padding: 24px;
+  }
 }
 
 /* 2. 全局字体栈（跨平台，各环境零风险） */
@@ -85,31 +126,36 @@ body {
 }
 
 /* 3. 通用布局类 */
+/* 页面外壳（2026-12-07 P4）：PageHeader + .page-card 的组合容器
+   —— 底部留白避开助理浮动按钮（固定距视口底 24px、高 52px）
+   —— 9 个管理端页面共用，避免每页重复写 padding-bottom */
+.libms-page {
+  box-sizing: border-box;
+  padding-bottom: 96px;
+}
+
 .page-card {
   background: var(--libms-bg-card);
-  border: 1px solid var(--libms-border);
+  /* 去掉 1px 描边：描边显硬，改用双层柔阴影分层（P1） */
   border-radius: var(--libms-radius-card);
   box-shadow: var(--libms-shadow-card);
-  padding: var(--libms-space-lg);
-  margin-bottom: var(--libms-space-lg);
+  padding: 20px;
+  margin-bottom: var(--libms-page-gap);
+  transition: box-shadow 0.2s ease;
 }
-/* 卡片标题：左侧 3px 主色竖条装饰（对齐 06 文档）；区块层级 16px/24px/600 */
+.page-card:hover {
+  box-shadow: var(--libms-shadow-card-hover);
+}
+/* 卡片标题：15px/22px/600，无左侧竖条装饰（P1 去掉 2018 年前后手法） */
 .card-title {
   display: flex;
   align-items: center;
   gap: var(--libms-space-sm);
-  font-size: var(--libms-font-section);
-  line-height: 24px;
+  font-size: var(--libms-font-card-title);
+  line-height: 22px;
   font-weight: 600;
   color: var(--libms-text-primary);
   margin-bottom: var(--libms-space-lg);
-}
-.card-title::before {
-  content: '';
-  width: 3px;
-  height: 16px;
-  background: var(--el-color-primary);
-  border-radius: 2px;
 }
 /* 检索工具栏 */
 .toolbar { display: flex; flex-wrap: wrap; gap: var(--libms-space-md); margin-bottom: var(--libms-space-lg); align-items: center; }
@@ -176,11 +222,11 @@ body .el-table {
 body .el-table th.el-table__cell {
   font-weight: 600;
 }
-/* 行高收口：EP 默认单元格上下 8px（单行行实测 40px），改 12px 后单行行 48px，
-   落在 docs/06 §五 48~56px 区间；多行内容行随内容自然增高（P2-C/P3 再做列宽与主次） */
+/* 行高收口：EP 默认单元格上下 8px（单行行实测 40px），改 14px 后单行行 52px，
+   落在 docs/06 §五 48~56px 区间；多行内容行随内容自然增高 */
 body .el-table .el-table__cell {
-  padding-top: 12px;
-  padding-bottom: 12px;
+  padding-top: 14px;
+  padding-bottom: 14px;
 }
 /* 固定列：去掉默认大面积投影，用 6px 轻阴影提示边界（不遮内容、不改滚动行为） */
 body .el-table .el-table-fixed-column--right,
@@ -215,17 +261,51 @@ body .el-dialog__title {
 body .el-form-item__label {
   color: var(--libms-text-regular);
 }
+/* 占位符：EP 组件自带 --el-text-color-placeholder（#a8abb2，对白底仅 2.30:1），
+   **不读项目的 --libms-text-placeholder**，所以输入框 / 下拉框的提示文字一直偏淡。
+   —— 在 body 上重定义 EP 令牌，让所有 EP 组件的占位符统一跟随项目令牌（3.17:1）。
+   —— .el-select__placeholder.is-transparent 是筛选下拉「未选择」时的文字，
+      它还有自己的 color 声明，单靠改变量盖不住，需要单独指一次。 */
+body {
+  --el-text-color-placeholder: var(--libms-text-placeholder);
+}
+body .el-select__placeholder.is-transparent {
+  color: var(--libms-text-placeholder);
+}
+
 /* 状态胶囊：统一全圆角（docs/06 §四"状态标签统一胶囊形"），高度不变 */
 body .el-tag {
   border-radius: var(--libms-radius-pill);
 }
+/* 状态标签文字：2026-12-08 对比度审计 —— EP 默认用语义色本体（对浅底仅 2.0~2.3:1），
+   状态字读不出来；改用 dark-2 后 3.2~3.9:1，仍保留"绿=成功/橙=警示"的语义辨识。
+   info 档没有 dark-2，直接用次要文字色（已调深至 4.47:1）。 */
+body .el-tag--success { color: var(--el-color-success-dark-2); }
+body .el-tag--warning { color: var(--el-color-warning-dark-2); }
+body .el-tag--danger  { color: var(--el-color-danger-dark-2); }
+body .el-tag--info    { color: var(--libms-text-secondary); }
+/* 文字形态的语义按钮（「删除」「发布」「撤回」这类 link 按钮）：
+   文字就是唯一载体，必须够清；同样改用 dark-2。 */
+body .el-button.is-link.el-button--danger  { color: var(--el-color-danger-dark-2); }
+body .el-button.is-link.el-button--success { color: var(--el-color-success-dark-2); }
+body .el-button.is-link.el-button--warning { color: var(--el-color-warning-dark-2); }
 /* 按钮/输入圆角对齐 4px 规范（Element 默认即 4px，显式声明防主题漂移） */
 body .el-button {
   border-radius: var(--libms-radius-control);
 }
 body .el-input__wrapper,
-body .el-select__wrapper {
+body .el-select__wrapper,
+body .el-textarea__inner {
   border-radius: var(--libms-radius-control);
+}
+
+/* 弹窗正文区高度上限（2026-12-07 P4-C）
+   —— 12 字段的「新增图书」弹窗实测撑出视口，底部取消/保存按钮不可达；
+   —— 限制 body 高度并让内部滚动，保证弹窗整体（含按钮）始终在视口内。
+   —— 内容不超高的弹窗（480~640px 那些）不受影响，不会出现滚动条。 */
+body .el-dialog__body {
+  max-height: calc(100vh - 320px);
+  overflow-y: auto;
 }
 
 /* 9. 加载体验：遮罩只作用于数据区 + 新内容淡入
@@ -285,7 +365,100 @@ body .el-overlay-message-box {
   padding-left: calc(var(--libms-aside-w) + 16px) !important;
 }
 
-/* 11. 轻量动效（2026-10-21 界面改造）
+
+/* 11. 表格主次列分层工具类（2026-12-07 P1 新增）
+   —— 主列（书名/姓名/标题）加粗一级色；次列（ISBN/位置/时间）变小变灰；数字列等宽右对齐
+   —— 用途：解决"所有列同字重同色、无主次"导致的密集难读 */
+.cell-primary {
+  font-weight: 600;
+  color: var(--libms-text-primary);
+}
+.cell-secondary {
+  font-size: var(--libms-font-secondary);
+  color: var(--libms-text-secondary);
+}
+/* 空值占位（—）：**必须与所属列的表头同向对齐**（这里统一左对齐）。
+   —— 2026-12-08 实测教训：曾把空值居中，结果「通知邮箱」表头在 x=836、内容在 x=978，
+      表头与内容差 142px，肉眼一看就是"没对齐"。列对齐的第一原则是表头与内容同向。 */
+.cell-empty {
+  color: var(--libms-text-secondary);
+}
+.cell-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  color: var(--libms-text-primary);
+}
+/* 状态标签列（可借/在借/状态）：允许用 el-tag 表达多态，全站居中 */
+.cell-tag {
+  color: var(--libms-text-primary);
+}
+/* 操作列：全站居中 */
+.cell-action {
+  color: var(--libms-text-primary);
+}
+/* 正文列：正文色 + 常规字重（不强调）
+   —— 用于「业务对象但不是行身份」的列，例如罚金/借阅记录里的图书标题：
+      该页行身份是读者姓名（cell-primary），图书若也加粗就变成一行两个强调点。 */
+.cell-body {
+  color: var(--libms-text-primary);
+}
+
+/* 12. 列类型对齐（2026-12-08 规范 v1.1）
+   —— 铁律：表头对齐必须等于单元格对齐。
+   —— EP 的 class-name 同时落在 th 与 td 上，所以一处 CSS 同时管住表头与内容，
+      页面侧不再写 align 属性，新增页面自动继承本规范。
+   —— 必须带 body 前缀：EP 按需注入的样式晚于本文件，同特异性会被压回。 */
+body .el-table th.cell-num .cell,
+body .el-table td.cell-num .cell,
+body .el-table th.cell-tag .cell,
+body .el-table td.cell-tag .cell,
+body .el-table th.cell-action .cell,
+body .el-table td.cell-action .cell {
+  text-align: left;
+}
+body .el-table th.cell-primary .cell,
+body .el-table td.cell-primary .cell,
+body .el-table th.cell-secondary .cell,
+body .el-table td.cell-secondary .cell,
+body .el-table th.cell-body .cell,
+body .el-table td.cell-body .cell {
+  text-align: left;
+}
+
+/* 表单/弹窗内的字段分区小标题（2026-12-07 P5 统一）
+   —— 此前 Profile 的 .form-group-label、UserManage/BookManage 的 .dlg-group 各写一份，
+      实现几乎相同；这里收敛成一个全局类，三处共用。
+   —— 页面级表单与弹窗内表单都用它，区别只在第一个分组不需要上分割线（:not(:first-child)）。 */
+.form-section {
+  display: flex;
+  align-items: baseline;
+  gap: var(--libms-space-sm);
+  margin: var(--libms-space-xs) 0 var(--libms-space-md);
+  padding-bottom: var(--libms-space-sm);
+  border-bottom: 1px solid var(--libms-border-light);
+  font-size: var(--libms-font-body);
+  font-weight: 600;
+  color: var(--libms-text-primary);
+}
+.form-section:not(:first-child) {
+  margin-top: var(--libms-space-lg);
+  padding-top: var(--libms-space-md);
+  border-top: 1px dashed var(--libms-border-light);
+  border-bottom: none;
+}
+.form-section__hint {
+  font-size: var(--libms-font-aux);
+  font-weight: 400;
+  color: var(--libms-text-secondary);
+}
+/* 表单字段的单位/说明小字（如「元」「册；默认等于总册数」） */
+.form-hint {
+  margin-left: var(--libms-space-sm);
+  font-size: var(--libms-font-aux);
+  color: var(--libms-text-secondary);
+}
+
+/* 13. 轻量动效（2026-10-21 界面改造）
    —— 刻意保持克制：只有「进入时淡入上浮」和「可点卡片悬停上浮」两类，单次 160~220ms，不拖沓。
    —— 为什么不用 <transition> 包 router-view：本项目此前试过 fade+out-in，组件根节点带 v-loading 时
       会干扰 transitionend 检测，导致切换后新组件不渲染、页面空白（Layout.vue 里有记录）。
@@ -312,4 +485,22 @@ body .el-overlay-message-box {
   * {
     transition-duration: 0.01ms !important;
   }
+}
+
+
+/* 可借/在借等列的 el-tag：抵消标签自身左内边距 7px + 边框 1px，
+   使标签内数字的左缘与相邻纯数字列对齐（全左对齐方案专用） */
+body .el-table td .cell > .el-tag,
+body .el-table td .cell > span > .el-tag {
+  margin-left: -8px;
+}
+
+/* 操作列：el-button 自带左内边距 3px，抵消后使按钮文字与表头文字同一起点 */
+body .el-table td .cell > .el-button:first-child {
+  margin-left: -3px;
+}
+
+/* rule-config「不满足时处理」等 tag 列：抵消 tag 边框 1px 与字距误差 */
+body .el-table td .cell > .el-tag {
+  transform: translateX(-1px);
 }

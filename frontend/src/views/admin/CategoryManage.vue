@@ -1,26 +1,36 @@
 <template>
   <!-- 分类管理：分类列表 + 新增 / 编辑 / 删除 -->
-  <div v-loading="loading" class="page-card">
-    <div class="card-title">分类管理</div>
+  <div v-loading="loading" class="libms-page">
+    <PageHeader title="分类管理" subtitle="维护图书分类，分类会出现在找书的筛选条件与书卡标签上">
+      <template #extra>
+        <el-button type="primary" @click="openDialog(null)">
+          <el-icon><Plus /></el-icon>&nbsp;新增分类
+        </el-button>
+      </template>
+    </PageHeader>
 
-    <div class="toolbar">
-      <div style="flex: 1"></div>
-      <el-button type="primary" @click="openDialog(null)">
-        <el-icon><Plus /></el-icon>&nbsp;新增分类
-      </el-button>
-    </div>
+    <div class="page-card">
+      <el-table :data="list" stripe>
+        <el-table-column prop="name" label="分类名称" min-width="300" class-name="cell-primary" />
+        <el-table-column
+          prop="sort"
+          label="排序值"
+          width="80"
 
-    <el-table :data="list" stripe>
-      <el-table-column prop="name" label="分类名称" min-width="200" />
-      <el-table-column prop="sort" label="排序值" width="120" align="center" />
-      <el-table-column prop="createTime" label="创建时间" width="180" />
-      <el-table-column label="操作" width="140">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-          <el-button link type="danger" @click="removeCategory(row)">删除</el-button>
+          class-name="cell-num"
+        />
+        <el-table-column prop="createTime" label="创建时间" min-width="200" class-name="cell-secondary" />
+        <el-table-column label="操作" width="110">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
+            <el-button link type="danger" @click="removeCategory(row)">删除</el-button>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <el-empty description="还没有分类，点右上角「新增分类」建立第一个" :image-size="120" />
         </template>
-      </el-table-column>
-    </el-table>
+      </el-table>
+    </div>
 
     <!-- 新增 / 编辑弹窗 -->
     <el-dialog
@@ -47,6 +57,7 @@
 <script setup>
 import { ref, reactive } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { listCategories, addCategory, updateCategory, deleteCategory } from '@/api/category'
 import { msg } from '@/utils/message'
 

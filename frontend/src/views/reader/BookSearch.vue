@@ -1,6 +1,8 @@
 <template>
   <!-- 图书检索：读者找书。输入即搜 + 卡片墙（封面优先），点卡片进详情 -->
   <div v-loading="loading" class="booksearch-page">
+    <PageHeader title="找书" subtitle="按书名、作者或 ISBN 检索馆藏，点卡片查看详情并发起预约" />
+
     <!-- 读者个人摘要：进门先知道自己欠什么、几本快到期 -->
     <div class="reader-hero">
       <div class="hero-greet">
@@ -162,7 +164,6 @@
               @click.stop="toggleReserve(row)"
               >{{ reservationOf(row) ? '取消预约' : '预约' }}</el-button
             >
-            <span class="book-card__detail">详情 ›</span>
           </div>
         </div>
       </article>
@@ -248,6 +249,11 @@
             </dl>
             </div>
           </template>
+          <el-empty
+            v-else-if="!detailLoading"
+            description="图书信息加载失败，关闭后重试"
+            :image-size="80"
+          />
         </div>
 
         <div v-if="detail && detail.description" class="dlg-desc">
@@ -288,6 +294,7 @@ import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import BookCover from '@/components/BookCover.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { listBooks, getBook } from '@/api/book'
 import { listCategories } from '@/api/category'
 import { listMyBorrows } from '@/api/borrow'
@@ -554,6 +561,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .booksearch-page {
   min-height: 320px;
+  /* 底部留白：助理浮动按钮固定在内容区左下（距视口底 24px、高 52px）。
+     2026-12-07 P3 实测：.layout-main padding 32→20px 使书卡列宽 314→325，
+     卡片底边下移压到按钮（1280 视口重叠 120px²），加留白让滚到底时最后一行不被遮。 */
+  padding-bottom: 96px;
 }
 
 /* ============ 读者个人摘要 ============ */
@@ -565,22 +576,22 @@ onBeforeUnmount(() => {
   margin-bottom: 18px;
   padding: 18px 24px;
   border-radius: 12px;
-  background: linear-gradient(100deg, #eef6ff 0%, #f7fbff 60%, #ffffff 100%);
-  border: 1px solid #dfeafa;
+  background: linear-gradient(100deg, var(--el-color-primary-light-9) 0%, var(--libms-bg-subtle) 60%, var(--libms-bg-card) 100%);
+  border: 1px solid var(--el-color-primary-light-8);
 }
 .hero-name {
   margin: 0;
   font-size: 18px;
   font-weight: 700;
-  color: #16324f;
+  color: var(--libms-text-primary);
 }
 .hero-tip {
   margin: 6px 0 0;
   font-size: 13px;
-  color: #6b7789;
+  color: var(--libms-text-regular);
 }
 .hero-tip .warn {
-  color: #c05621;
+  color: var(--libms-accent);
   font-size: 15px;
 }
 .hero-stats {
@@ -595,34 +606,34 @@ onBeforeUnmount(() => {
   justify-content: center;
   min-width: 78px;
   padding: 8px 12px;
-  border-radius: 9px;
-  background: #fff;
-  border: 1px solid #e6eef8;
+  border-radius: var(--libms-radius-control);
+  background: var(--libms-bg-card);
+  border: 1px solid var(--libms-border-light);
   cursor: pointer;
   transition:
     box-shadow 0.16s ease,
     transform 0.16s ease;
 }
 .hs:hover {
-  box-shadow: 0 4px 12px rgba(31, 72, 130, 0.1);
+  box-shadow: var(--libms-shadow-card-hover);
   transform: translateY(-1px);
 }
 .hs b {
   font-size: 20px;
   font-weight: 700;
-  color: #2b6cb0;
+  color: var(--el-color-primary);
   line-height: 1.2;
 }
 .hs span {
   margin-top: 2px;
   font-size: 11.5px;
-  color: #8a94a6;
+  color: var(--libms-text-secondary);
 }
 .hs-warn b {
-  color: #c05621;
+  color: var(--libms-accent);
 }
 .hs-ready b {
-  color: #237a4b;
+  color: var(--el-color-success-dark-2);
 }
 @media (max-width: 820px) {
   .reader-hero {
@@ -636,8 +647,8 @@ onBeforeUnmount(() => {
   margin-bottom: 18px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: linear-gradient(100deg, #fff8ed 0%, #fffdf9 55%, #ffffff 100%);
-  border: 1px solid #f3e2c8;
+  background: linear-gradient(100deg, var(--el-color-warning-light-9) 0%, var(--libms-bg-card) 55%, var(--libms-bg-card) 100%);
+  border: 1px solid var(--el-color-warning-light-7);
 }
 .hot-head {
   display: flex;
@@ -648,11 +659,11 @@ onBeforeUnmount(() => {
 .hot-title {
   font-size: 15px;
   font-weight: 700;
-  color: #16324f;
+  color: var(--libms-text-primary);
 }
 .hot-sub {
   font-size: 12px;
-  color: #9a8a70;
+  color: var(--libms-text-secondary);
 }
 .hot-list {
   display: flex;
@@ -666,7 +677,7 @@ onBeforeUnmount(() => {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
-  scrollbar-color: rgba(201, 183, 154, 0.55) transparent;
+  scrollbar-color: var(--el-color-warning-light-3) transparent;
 }
 .hot-list::-webkit-scrollbar {
   height: 6px;
@@ -676,10 +687,10 @@ onBeforeUnmount(() => {
 }
 .hot-list::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(201, 183, 154, 0.55);
+  background: var(--el-color-warning-light-3);
 }
 .hot-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(201, 183, 154, 0.85);
+  background: var(--el-color-warning);
 }
 /* 键盘可访问：卡片可 Tab 聚焦并显示焦点环 */
 .hot-card:focus-visible {
@@ -693,39 +704,39 @@ onBeforeUnmount(() => {
   flex: 1 1 0;
   min-width: 210px;
   padding: 10px 12px;
-  border-radius: 10px;
-  background: #fff;
-  border: 1px solid #efe4d4;
+  border-radius: var(--libms-radius-card);
+  background: var(--libms-bg-card);
+  border: 1px solid var(--el-color-warning-light-7);
   cursor: pointer;
   transition:
     border-color 0.15s,
     box-shadow 0.15s;
 }
 .hot-card:hover {
-  border-color: #e2b877;
-  box-shadow: 0 4px 12px rgba(160, 108, 30, 0.1);
+  border-color: var(--el-color-warning-light-3);
+  box-shadow: var(--libms-shadow-card-hover);
 }
 .hot-rank {
   flex-shrink: 0;
   width: 20px;
   height: 20px;
-  border-radius: 6px;
+  border-radius: var(--libms-radius-control);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 11px;
   font-weight: 700;
-  color: #fff;
-  background: #c9b79a;
+  color: var(--libms-text-inverse);
+  background: var(--libms-text-secondary);
 }
 .hot-rank--1 {
-  background: #e8a23d;
+  background: var(--el-color-warning);
 }
 .hot-rank--2 {
-  background: #9aa8b8;
+  background: var(--el-color-info);
 }
 .hot-rank--3 {
-  background: #c08a62;
+  background: var(--libms-accent);
 }
 .hot-cover {
   flex-shrink: 0;
@@ -737,22 +748,26 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  color: #16324f;
-  white-space: nowrap;
+  line-height: 1.35;
+  color: var(--libms-text-primary);
+  /* 两行截断：hot-card 只有约 257px，单行 nowrap 时 7 个汉字就看不全书名 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .hot-info p {
   margin: 2px 0;
   font-size: 11.5px;
-  color: #8a94a6;
+  color: var(--libms-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .hot-count {
   font-size: 11px;
-  color: #2b6cb0;
+  color: var(--el-color-primary);
 }
 
 /* ============ 搜索区 ============ */
@@ -779,10 +794,10 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   margin-bottom: 14px;
   font-size: 13px;
-  color: #8a94a6;
+  color: var(--libms-text-secondary);
 }
 .result-count b {
-  color: #2b6cb0;
+  color: var(--el-color-primary);
   font-size: 15px;
 }
 .result-typing {
@@ -805,9 +820,9 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 14px;
   padding: 14px;
-  border: 1px solid #edf1f7;
-  border-radius: 10px;
-  background: #fff;
+  border: 1px solid var(--libms-border-light);
+  border-radius: var(--libms-radius-card);
+  background: var(--libms-bg-card);
   cursor: pointer;
   transition:
     box-shadow 0.18s ease,
@@ -815,8 +830,8 @@ onBeforeUnmount(() => {
     border-color 0.18s ease;
 }
 .book-card:hover {
-  border-color: #cfe0f5;
-  box-shadow: 0 6px 18px rgba(31, 72, 130, 0.1);
+  border-color: var(--el-color-primary-light-7);
+  box-shadow: var(--libms-shadow-card-hover);
   transform: translateY(-2px);
 }
 
@@ -841,7 +856,7 @@ onBeforeUnmount(() => {
   font-size: 14.5px;
   font-weight: 600;
   line-height: 1.4;
-  color: #1f2d3d;
+  color: var(--libms-text-primary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -850,7 +865,7 @@ onBeforeUnmount(() => {
 .book-card__author {
   margin: 6px 0 0;
   font-size: 12.5px;
-  color: #6b7789;
+  color: var(--libms-text-regular);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -865,14 +880,14 @@ onBeforeUnmount(() => {
 .tag-cat {
   flex-shrink: 0;
   padding: 1px 7px;
-  border-radius: 4px;
+  border-radius: var(--libms-radius-control);
   font-size: 11px;
-  color: #3d6ea8;
-  background: #eef4fb;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
 }
 .book-card__pub {
   font-size: 12px;
-  color: #9aa5b6;
+  color: var(--libms-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -883,11 +898,12 @@ onBeforeUnmount(() => {
   gap: 4px;
   margin: 6px 0 0;
   font-size: 12px;
-  color: #8a94a6;
+  color: var(--libms-text-secondary);
 }
 .book-card__foot {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 8px;
   margin-top: auto;
   padding-top: 10px;
@@ -895,16 +911,9 @@ onBeforeUnmount(() => {
 /* 预约/取消同一个按钮：只靠 type 区分蓝（预约）与红（取消），不额外上色 */
 .book-card__act {
   flex-shrink: 0;
-  font-weight: 500;
-}
-.book-card__detail {
+  /* 2026-12-07：删掉「详情 ›」后按钮紧跟库存标签，右侧留白不均 → 推到最右 */
   margin-left: auto;
-  font-size: 12px;
-  color: #b6c1d1;
-  transition: color 0.16s ease;
-}
-.book-card:hover .book-card__detail {
-  color: var(--el-color-primary);
+  font-weight: 500;
 }
 
 .pager {
@@ -917,7 +926,7 @@ onBeforeUnmount(() => {
 .dlg-title {
   font-size: 16px;
   font-weight: 600;
-  color: #1f2d3d;
+  color: var(--libms-text-primary);
 }
 .dlg-body {
   display: flex;
@@ -936,12 +945,12 @@ onBeforeUnmount(() => {
   font-size: 22px;
   font-weight: 700;
   line-height: 1.35;
-  color: #16324f;
+  color: var(--libms-text-primary);
 }
 .dlg-author {
   margin: 8px 0 0;
   font-size: 14px;
-  color: #6b7789;
+  color: var(--libms-text-regular);
 }
 .dlg-tags {
   display: flex;
@@ -951,7 +960,7 @@ onBeforeUnmount(() => {
 }
 .dlg-pub {
   font-size: 13px;
-  color: #8a94a6;
+  color: var(--libms-text-secondary);
 }
 /* 三个数字块：可借 / 馆藏 / 累计借阅 */
 .dlg-stats {
@@ -966,19 +975,19 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
   padding: 10px 6px;
-  border-radius: 8px;
-  background: #f6f9fd;
-  border: 1px solid #eaf0f8;
+  border-radius: var(--libms-radius-control);
+  background: var(--libms-bg-subtle);
+  border: 1px solid var(--libms-border-light);
 }
 .stat-num {
   font-size: 19px;
   font-weight: 700;
-  color: #2b6cb0;
+  color: var(--el-color-primary);
   line-height: 1.2;
 }
 .stat-lbl {
   font-size: 11.5px;
-  color: #8a94a6;
+  color: var(--libms-text-secondary);
 }
 .dlg-meta {
   margin: 16px 0 0;
@@ -995,12 +1004,12 @@ onBeforeUnmount(() => {
 .meta-row dt {
   flex-shrink: 0;
   width: 62px;
-  color: #9aa5b6;
+  color: var(--libms-text-secondary);
 }
 .meta-row dd {
   margin: 0;
   min-width: 0;
-  color: #33415c;
+  color: var(--libms-text-regular);
   /* 只在放不下时按词断，禁止逐字换行（ISBN 曾被挤成一行一个字） */
   overflow-wrap: anywhere;
 }
@@ -1008,19 +1017,19 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #3d6ea8 !important;
+  color: var(--el-color-primary) !important;
 }
 .dlg-desc {
   margin-top: 22px;
   padding-top: 16px;
-  border-top: 1px dashed #e8eef6;
+  border-top: 1px dashed var(--libms-border-light);
 }
 /* 2026-10-25：给「完整详情页」入口用的链接样式（该页此前无入口） */
 .dlg-open-full {
   display: inline-block;
   margin-top: 12px;
   font-size: 13px;
-  color: #2b6cb0;
+  color: var(--el-color-primary);
   text-decoration: none;
 }
 .dlg-open-full:hover {
@@ -1030,13 +1039,13 @@ onBeforeUnmount(() => {
   margin-bottom: 8px;
   font-size: 13px;
   font-weight: 600;
-  color: #1f2d3d;
+  color: var(--libms-text-primary);
 }
 .dlg-desc-text {
   margin: 0;
   font-size: 13px;
   line-height: 1.8;
-  color: #5c7189;
+  color: var(--libms-text-regular);
 }
 @media (max-width: 820px) {
   .dlg-body {

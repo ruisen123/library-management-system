@@ -91,6 +91,49 @@ REM ========== 自检模式出口 ==========
 :step3
 if "%CHECKMODE%"=="1" goto check_end
 
+REM ========== 端口预检（2026-12-08 新增）==========
+REM 目的：vite 带 --strictPort，端口被占用会直接报红退出，用户只看到一堆报错不知道怎么处理。
+REM 这里先判断状态：两个端口都在监听 -> 提示系统已在运行并直接开浏览器；
+REM                 只占一个 -> 指出是哪个、给出查 PID 与结束进程的命令。
+set "PORT_BUSY=0"
+netstat -ano | findstr ":8080" | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 set "PORT_BUSY=1"
+netstat -ano | findstr ":5173" | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 set /a "PORT_BUSY+=2"
+if "%PORT_BUSY%"=="3" goto already_running
+if "%PORT_BUSY%"=="1" goto port8080_busy
+if "%PORT_BUSY%"=="2" goto port5173_busy
+goto ports_ok
+
+:already_running
+echo.
+echo [提示] 8080 与 5173 都已在监听，系统看起来已经在运行。
+echo        直接打开 http://localhost:5173 即可。
+echo        如需重启：先关掉那两个命令行窗口，再运行本脚本。
+start http://localhost:5173
+pause
+exit /b 0
+
+:port8080_busy
+echo.
+echo [错误] 端口 8080 已被占用，后端无法启动。
+echo        查看占用进程： netstat -ano ^| findstr :8080
+echo        结束该进程：   taskkill /PID ^<上面查到的 PID^> /F
+echo        常见原因：上一次启动的后端窗口没有关闭。
+pause
+exit /b 1
+
+:port5173_busy
+echo.
+echo [错误] 端口 5173 已被占用，前端无法启动。
+echo        查看占用进程： netstat -ano ^| findstr :5173
+echo        结束该进程：   taskkill /PID ^<上面查到的 PID^> /F
+echo        常见原因：上一次启动的前端窗口没有关闭。
+pause
+exit /b 1
+
+:ports_ok
+
 where curl >nul 2>&1
 if errorlevel 1 set NOCURL=1
 

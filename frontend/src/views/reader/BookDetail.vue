@@ -1,10 +1,11 @@
 <template>
   <!-- 图书详情页（独立页面形态：可分享 URL / 可收藏 / 可刷新 / 可打印）
-       2026-10-25 改造：原页面只有一张描述表格、连封面都没有，观感上反而不如找书页的弹窗。
-       现改为「弹窗的超集」——弹窗有的这里都有（封面 / 分类标签 / 三个数字卡 / 元信息 / 简介），
-       另加弹窗形态给不了的同类图书推荐。 -->
-  <div v-loading="loading">
-    <div class="page-card">
+       本页刻意不加 PageHeader —— hero 区的书名本身就是页面标题，
+       再叠一个「图书详情」标题头会与书封重复并挤占首屏。
+       原页面只有一张描述表格、连封面都没有；现为「找书页弹窗的超集」：
+       封面 / 分类标签 / 三个数字卡 / 元信息 / 简介，另加同类图书推荐。 -->
+  <div v-loading="loading" class="libms-page">
+    <div class="page-card detail-card">
       <div class="toolbar">
         <el-button @click="goBack">
           <el-icon><ArrowLeft /></el-icon>&nbsp;返回检索
@@ -19,7 +20,14 @@
         >
       </div>
 
-      <el-empty v-if="!loading && !book" description="图书不存在" />
+      <!-- 图书不存在：给明确出口，不让用户卡在死页面 -->
+      <el-empty
+        v-if="!loading && !book"
+        description="这本书可能已下架或被删除，回检索页看看其他书"
+        :image-size="120"
+      >
+        <el-button type="primary" @click="goBack">返回检索</el-button>
+      </el-empty>
 
       <template v-else-if="book">
         <div class="detail-hero">
@@ -208,6 +216,11 @@ onMounted(async () => {
     book.value = res.data
     await loadMyReservation()
     await loadSameCategory()
+  } catch (e) {
+    // 图书不存在 / 加载失败：拦截器已弹提示，这里必须吃掉 rejection，
+    // 否则 onMounted 的 async 函数无人 catch，会变成未捕获异常刷控制台（实测 PAGEERR）。
+    // book 保持 null，模板据此渲染「图书不存在」空态并给出返回出口。
+    book.value = null
   } finally {
     loading.value = false
   }
@@ -216,7 +229,7 @@ onMounted(async () => {
 
 <style scoped>
 /* 2026-11-18 P4：详情页阅读宽度上限，避免 1600+ 超宽屏正文一行过长（不写死 px，窄屏自动回落） */
-:deep(.page-card) {
+.detail-card {
   max-width: 1080px;
 }
 .detail-hero {
@@ -236,13 +249,13 @@ onMounted(async () => {
   margin: 0 0 6px;
   font-size: 22px;
   font-weight: 600;
-  color: #1f2d3d;
+  color: var(--libms-text-primary);
   line-height: 1.3;
 }
 .hero-author {
   margin: 0 0 12px;
-  font-size: 14px;
-  color: #606266;
+  font-size: var(--libms-font-body);
+  color: var(--libms-text-regular);
 }
 .hero-tags {
   display: flex;
@@ -254,13 +267,13 @@ onMounted(async () => {
   display: inline-block;
   padding: 2px 10px;
   border-radius: 12px;
-  background: #ecf5ff;
-  color: #2b6cb0;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
   font-size: 12px;
 }
 .hero-pub {
-  font-size: 13px;
-  color: #909399;
+  font-size: var(--libms-font-secondary);
+  color: var(--libms-text-secondary);
 }
 .hero-stats {
   display: flex;
@@ -273,14 +286,14 @@ onMounted(async () => {
   align-items: flex-start;
 }
 .stat-num {
-  font-size: 22px;
+  font-size: var(--libms-font-stat);
   font-weight: 600;
-  color: #2b6cb0;
+  color: var(--el-color-primary);
   line-height: 1.2;
 }
 .stat-lbl {
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--libms-font-aux);
+  color: var(--libms-text-secondary);
   margin-top: 2px;
 }
 .hero-meta {
@@ -295,12 +308,12 @@ onMounted(async () => {
   font-size: 13px;
 }
 .meta-row dt {
-  color: #909399;
+  color: var(--libms-text-secondary);
   min-width: 62px;
 }
 .meta-row dd {
   margin: 0;
-  color: #303133;
+  color: var(--libms-text-primary);
 }
 .detail-sec {
   padding: 20px 4px 4px;
@@ -309,15 +322,15 @@ onMounted(async () => {
   margin: 0 0 10px;
   font-size: 15px;
   font-weight: 600;
-  color: #1f2d3d;
-  padding-left: 8px;
-  border-left: 3px solid #2b6cb0;
+  color: var(--libms-text-primary);
+  padding-left: var(--libms-space-sm);
+  border-left: 3px solid var(--el-color-primary);
 }
 .sec-text {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--libms-font-body);
   line-height: 1.9;
-  color: #303133;
+  color: var(--libms-text-primary);
   white-space: pre-wrap;
 }
 .same-list {
@@ -344,14 +357,14 @@ onMounted(async () => {
   box-shadow: var(--libms-shadow-card);
 }
 .same-item:hover .same-title {
-  color: #2b6cb0;
+  color: var(--el-color-primary);
 }
 .same-title {
-  margin-top: 8px;
-  font-size: 13px;
+  margin-top: var(--libms-space-sm);
+  font-size: var(--libms-font-secondary);
   line-height: 1.45;
   text-align: left;
-  color: #303133;
+  color: var(--libms-text-primary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

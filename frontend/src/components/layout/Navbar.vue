@@ -2,7 +2,7 @@
   <!-- 顶部导航：折叠按钮 + 面包屑 + 用户下拉 -->
   <el-header class="layout-header">
     <div class="header-left">
-      <el-icon size="18" color="#2B6CB0" style="cursor: pointer" @click="emit('toggle')">
+      <el-icon size="18" color="var(--el-color-primary)" style="cursor: pointer" @click="emit('toggle')">
         <Fold v-if="!collapsed" />
         <Expand v-else />
       </el-icon>
@@ -28,14 +28,14 @@
       </el-badge>
       <el-dropdown @command="onCommand">
         <div class="header-user">
-          <el-avatar :size="34" style="background: #2b6cb0">{{
+          <el-avatar :size="34" style="background: var(--el-color-primary)">{{
             userStore.userInfo.realName?.charAt(0)
           }}</el-avatar>
           <span class="name">{{ userStore.userInfo.realName }}</span>
           <span v-if="userStore.userInfo.realName !== userStore.roleLabel" class="role">{{
             userStore.roleLabel
           }}</span>
-          <el-icon color="#909399"><ArrowDown /></el-icon>
+          <el-icon color="var(--libms-text-secondary)"><ArrowDown /></el-icon>
         </div>
         <template #dropdown>
           <el-dropdown-menu>
@@ -81,16 +81,14 @@ const onCommand = (cmd) => {
 
 <style scoped>
 .layout-header {
-  height: 60px;
-  background: #fff;
+  /* 2026-12-07 P2：高度 60 → 56px；去掉阴影（顶栏与内容区靠 1px 边框区分，不叠加阴影） */
+  height: 56px;
+  background: var(--libms-bg-card);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* 32px = 原 24px + 8px：与 styles/index.css 里 body margin 归零配套，
-     让顶栏文字与窗口右边的距离与改动前保持一致（改动前是 8px body margin + 24px 内边距） */
-  padding: 0 32px;
-  border-bottom: 1px solid var(--libms-border);
-  box-shadow: var(--libms-shadow-card);
+  padding: 0 var(--libms-page-padding);
+  border-bottom: 1px solid var(--libms-border-light);
 }
 .header-left {
   display: flex;

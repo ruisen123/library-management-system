@@ -1,6 +1,14 @@
 <template>
   <!-- 借还办理：馆员日常主战场 —— 大输入框扫码/输入 → 选中 → 确认，一屏内完成 -->
   <div class="borrow-page">
+    <PageHeader title="借还办理" subtitle="扫码或输入读者证、图书编号，一屏内完成借出与归还">
+      <template #extra>
+        <el-button link type="primary" size="small" data-testid="borrow-refresh" @click="loadToday"
+          >刷新数据</el-button
+        >
+      </template>
+    </PageHeader>
+
     <!-- 今日概览：上班第一眼知道今天的盘子 -->
     <div class="today-bar">
       <div class="today-item">
@@ -13,23 +21,18 @@
       </div>
       <div class="today-item" :class="{ 'is-warn': dueToday > 0 }">
         <span class="today-num">
-          {{ dueToday }}<span
-            v-if="dueTodayTruncated"
-            style="color: #e6a23c; font-size: 13px"
-            >+</span
-          >
+          {{ dueToday }}<span v-if="dueTodayTruncated" class="today-plus">+</span>
         </span>
         <span class="today-lbl">
           今日到期
           <span
             v-if="dueTodayTruncated"
-            style="color: #e6a23c; font-size: 12px; cursor: help"
+            class="today-trunc"
             title="在借记录超过 1000 条：此处只统计已加载的前 1000 条，实际到期的可能更多"
             >（仅前 1000 条）</span
           >
         </span>
       </div>
-      <el-button link type="primary" size="small" @click="loadToday">刷新</el-button>
     </div>
 
     <el-tabs v-model="tab" data-testid="borrow-tabs">
@@ -84,7 +87,7 @@
               <template #default="{ row }">{{ genderText(row.gender) }}</template>
             </el-table-column>
             <el-table-column prop="phone" label="联系电话" width="140" />
-            <el-table-column label="在借" width="80" align="center">
+            <el-table-column label="在借" width="80">
               <template #default="{ row }">{{ row.borrowedCount || 0 }}</template>
             </el-table-column>
             <el-table-column label="" min-width="70" align="right">
@@ -143,14 +146,14 @@
             data-testid="borrow-book-table"
             @current-change="onSelectBook"
           >
-            <el-table-column label="封面" width="58" align="center">
+            <el-table-column label="封面" width="58">
               <template #default="{ row }">
                 <BookCover :book="row" size="sm" />
               </template>
             </el-table-column>
             <el-table-column prop="title" label="书名" min-width="230" show-overflow-tooltip />
             <el-table-column prop="isbn" label="ISBN" width="130" />
-            <el-table-column label="可借" width="70" align="center">
+            <el-table-column label="可借" width="70">
               <template #default="{ row }">
                 <!-- 与读者端同口径：待取预约占用副本，真实可借数 = stock - reservedCount -->
                 <el-tag :type="stockTagType(row)" size="small">{{ availableStock(row) }}</el-tag>
@@ -256,7 +259,7 @@
               </div>
               <el-empty
                 v-if="!readerCardLoading && readerActiveList.length === 0"
-                description="暂无在借"
+                description="该读者当前没有在借图书"
                 :image-size="50"
               />
             </div>
@@ -329,7 +332,7 @@
             <el-table-column prop="readerNo" label="读者证号" width="130" />
             <el-table-column prop="realName" label="姓名" width="100" />
             <el-table-column prop="phone" label="联系电话" width="140" />
-            <el-table-column label="在借" width="80" align="center">
+            <el-table-column label="在借" width="80">
               <template #default="{ row }">{{ row.borrowedCount || 0 }}</template>
             </el-table-column>
             <el-table-column label="" min-width="70" align="right">
@@ -383,7 +386,7 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="renewCount" label="续借次数" width="90" align="center" />
+            <el-table-column prop="renewCount" label="续借次数" width="90" />
             <el-table-column label="操作" width="200">
               <template #default="{ row }">
                 <el-button link type="success" data-testid="return-action" @click="doReturn(row)"
@@ -401,7 +404,11 @@
               </template>
             </el-table-column>
           </el-table>
-          <el-empty v-else description="请先选择读者" :image-size="70" />
+          <el-empty
+            v-else
+            description="在上方选择读者后，这里会列出其全部在借图书"
+            :image-size="70"
+          />
         </section>
       </el-tab-pane>
     </el-tabs>
@@ -410,7 +417,8 @@
     <el-dialog v-model="compensate.visible" title="赔偿登记" width="480px">
       <el-form :model="compensate.form" label-width="90px">
         <el-form-item label="图书">
-          <span>{{ compensate.form.bookTitle }}</span>
+          <!-- 只读信息块：赔偿单要一眼看出是哪本书，不能和一串可编辑控件混在一起 -->
+          <div class="dlg-readonly">{{ compensate.form.bookTitle }}</div>
         </el-form-item>
         <el-form-item label="赔偿类型" required>
           <el-select v-model="compensate.form.type" style="width: 100%">
@@ -419,13 +427,15 @@
           </el-select>
         </el-form-item>
         <el-form-item label="赔偿金额" required>
-          <el-input-number
-            v-model="compensate.form.amount"
-            :min="0.01"
-            :precision="2"
-            :step="1"
-            style="width: 200px"
-          />
+          <div class="dlg-amount">
+            <el-input-number
+              v-model="compensate.form.amount"
+              :min="0.01"
+              :precision="2"
+              :step="1"
+            />
+            <span class="dlg-amount__unit">元</span>
+          </div>
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="compensate.form.remark" type="textarea" :rows="3" />
@@ -443,6 +453,7 @@
 import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import BookCover from '@/components/BookCover.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { listBooks } from '@/api/book'
 import { searchReaders, listBorrowRecords, borrowBook, returnBook, renewBook } from '@/api/borrow'
 import { compensateFine, listFines } from '@/api/fine'
@@ -917,12 +928,17 @@ onBeforeUnmount(() => {
   padding: 0 0 96px;
 }
 .today-bar {
-  gap: 26px;
-  margin-bottom: 14px;
-  padding: 8px 18px;
-  border-radius: 10px;
-  background: linear-gradient(94deg, #eef6ff 0%, #f9fcff 100%);
-  border: 1px solid #dbe9fa;
+  /* 2026-12-07：原缺 display:flex，gap 对块级容器无效 → 三个指标各占一行。
+     补齐后横排，并把「今日概览」作为左侧固定前缀，右侧留空给页头刷新按钮让位。 */
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 28px;
+  margin-bottom: var(--libms-page-gap);
+  padding: 12px 20px;
+  border-radius: var(--libms-radius-card);
+  background: linear-gradient(94deg, var(--el-color-primary-light-9) 0%, var(--libms-bg-card) 100%);
+  border: 1px solid var(--el-color-primary-light-7);
 }
 .today-num {
   font-size: 20px;
@@ -931,17 +947,27 @@ onBeforeUnmount(() => {
 .today-lbl {
   font-size: 12px;
 }
+/* 截断提示：数字上的「+」与标签里的「（仅前 1000 条）」共用警示色 */
+.today-plus {
+  color: var(--el-color-warning);
+  font-size: 13px;
+}
+.today-trunc {
+  color: var(--el-color-warning);
+  font-size: 12px;
+  cursor: help;
+}
 .today-bar .el-button {
   margin-left: auto;
 }
 
 .panel {
   box-sizing: border-box;
-  background: #fff;
-  border: 1px solid #e8eef6;
-  border-radius: 10px;
-  box-shadow: 0 2px 10px rgba(31, 72, 130, 0.05);
-  padding: 18px;
+  background: var(--libms-bg-card);
+  border: 1px solid var(--libms-border-light);
+  border-radius: var(--libms-radius-card);
+  box-shadow: var(--libms-shadow-card);
+  padding: 20px;
 }
 .borrow-layout {
   display: flex;
@@ -953,7 +979,7 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .borrow-main .step-block {
-  margin-bottom: 14px;
+  margin-bottom: var(--libms-page-gap);
 }
 .borrow-main .step-block:last-child {
   margin-bottom: 0;
@@ -967,11 +993,16 @@ onBeforeUnmount(() => {
 }
 
 .step-block {
-  margin-bottom: 14px;
+  margin-bottom: var(--libms-page-gap);
   transition: none;
 }
 .step-head {
-  margin-bottom: 10px;
+  /* 2026-12-07：原缺 display:flex，编号/标题/提示挤成一句 */
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: var(--libms-space-md);
 }
 .step-guide {
   display: flex;
@@ -979,15 +1010,18 @@ onBeforeUnmount(() => {
   gap: 7px;
   margin-bottom: 12px;
   padding: 8px 12px;
-  border-radius: 8px;
-  background: #f4f9ff;
-  border: 1px solid #dfecfb;
-  color: #5c7189;
+  border-radius: var(--libms-radius-control);
+  background: var(--libms-bg-subtle);
+  border: 1px solid var(--el-color-primary-light-8);
+  color: var(--libms-text-regular);
   font-size: 12.5px;
 }
 .big-search {
+  /* 2026-12-07：原缺 display:flex，输入框占满整行把按钮挤到下一行 */
+  display: flex;
+  align-items: center;
   max-width: none;
-  gap: 10px;
+  gap: var(--libms-space-md);
 }
 .big-search .el-input {
   flex: 1;
@@ -1010,12 +1044,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 14px;
+  margin-bottom: var(--libms-page-gap);
 }
 .reader-panel__title {
   font-size: 14px;
   font-weight: 600;
-  color: #1f2d3d;
+  color: var(--libms-text-primary);
 }
 .reader-panel__head-right {
   display: flex;
@@ -1029,10 +1063,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   min-height: 200px;
-  border: 1px dashed #dbe7f5;
-  border-radius: 9px;
-  background: #fafcff;
-  color: #9aa5b6;
+  border: 1px dashed var(--libms-border);
+  border-radius: var(--libms-radius-control);
+  background: var(--libms-bg-subtle);
+  color: var(--libms-text-secondary);
   text-align: center;
   line-height: 1.9;
   font-size: 12.5px;
@@ -1045,7 +1079,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
   padding-bottom: 12px;
-  border-bottom: 1px dashed #e8eef6;
+  border-bottom: 1px dashed var(--libms-border-light);
 }
 .reader-avatar {
   flex-shrink: 0;
@@ -1057,8 +1091,8 @@ onBeforeUnmount(() => {
   justify-content: center;
   font-size: 17px;
   font-weight: 600;
-  color: #fff;
-  background: linear-gradient(140deg, #4a90d9, #2b6cb0);
+  color: var(--libms-text-inverse);
+  background: linear-gradient(140deg, var(--el-color-primary-light-3), var(--el-color-primary));
 }
 .reader-id__main {
   min-width: 0;
@@ -1066,13 +1100,13 @@ onBeforeUnmount(() => {
 .reader-id__name {
   font-size: 16px;
   font-weight: 600;
-  color: #16324f;
+  color: var(--libms-text-primary);
   line-height: 1.35;
 }
 .reader-id__no {
   margin-top: 2px;
   font-size: 12px;
-  color: #7c8ca3;
+  color: var(--libms-text-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .reader-stats {
@@ -1083,31 +1117,31 @@ onBeforeUnmount(() => {
 }
 .reader-stat {
   padding: 8px 4px;
-  border-radius: 8px;
-  background: #f7fafe;
-  border: 1px solid #eaf1fa;
+  border-radius: var(--libms-radius-control);
+  background: var(--libms-bg-subtle);
+  border: 1px solid var(--libms-border-light);
   text-align: center;
 }
 .reader-stat b {
   display: block;
   font-size: 17px;
   line-height: 1.25;
-  color: #2b6cb0;
+  color: var(--el-color-primary);
 }
 .reader-stat b span {
   font-size: 11px;
   font-weight: 400;
-  color: #9aa5b6;
+  color: var(--libms-text-secondary);
 }
 .reader-stat em {
   display: block;
   margin-top: 2px;
   font-style: normal;
   font-size: 11px;
-  color: #8a94a6;
+  color: var(--libms-text-secondary);
 }
 .reader-stat.is-warn b {
-  color: #c05621;
+  color: var(--libms-accent);
 }
 .reader-status-line {
   display: flex;
@@ -1120,7 +1154,7 @@ onBeforeUnmount(() => {
 .reader-overdue {
   font-size: 11.5px;
   font-weight: 600;
-  color: #c05621;
+  color: var(--libms-accent);
 }
 .reader-list-head {
   display: flex;
@@ -1128,9 +1162,9 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   margin-top: 4px;
   padding-top: 10px;
-  border-top: 1px dashed #e8eef6;
+  border-top: 1px dashed var(--libms-border-light);
   font-size: 12px;
-  color: #7c8ca3;
+  color: var(--libms-text-secondary);
 }
 .reader-list {
   flex: 1;
@@ -1140,7 +1174,7 @@ onBeforeUnmount(() => {
 }
 .reader-book {
   padding: 9px 0;
-  border-bottom: 1px dashed #eef2f8;
+  border-bottom: 1px dashed var(--libms-border-light);
 }
 .reader-book:last-child {
   border-bottom: none;
@@ -1148,7 +1182,7 @@ onBeforeUnmount(() => {
 .reader-book__title {
   font-size: 13px;
   font-weight: 500;
-  color: #1f2d3d;
+  color: var(--libms-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1160,25 +1194,30 @@ onBeforeUnmount(() => {
   gap: 8px;
   margin-top: 3px;
   font-size: 11.5px;
-  color: #8a94a6;
+  color: var(--libms-text-secondary);
 }
 .reader-book__overdue {
-  color: #c05621;
+  color: var(--libms-accent);
   font-weight: 600;
 }
 .reader-book__soon {
-  color: #b7791f;
+  color: var(--el-color-warning);
 }
 
 /* ===== 底部确认条：实底卡片，按钮右对齐 ===== */
 .confirm-bar {
+  /* 2026-12-07：原缺 display:flex，「确认借出」按钮掉到第二行左对齐 */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--libms-space-lg);
   max-width: none;
-  margin-top: 16px;
-  padding: 14px 18px;
-  border-radius: 10px;
-  background: #fff;
-  border: 1px solid #e1eaf5;
-  box-shadow: 0 4px 14px rgba(31, 72, 130, 0.08);
+  margin-top: var(--libms-page-gap);
+  padding: 14px 20px;
+  border-radius: var(--libms-radius-card);
+  background: var(--libms-bg-card);
+  border: 1px solid var(--libms-border);
+  box-shadow: var(--libms-shadow-card-hover);
 }
 .confirm-summary {
   display: flex;
@@ -1192,19 +1231,19 @@ onBeforeUnmount(() => {
 .confirm-reader {
   font-size: 14px;
   font-weight: 600;
-  color: #16324f;
+  color: var(--libms-text-primary);
 }
 .confirm-arrow {
-  color: #b6c1d1;
+  color: var(--libms-text-placeholder);
 }
 .confirm-book {
   font-size: 14px;
   font-weight: 600;
-  color: #2b6cb0;
+  color: var(--el-color-primary);
 }
 .confirm-due {
   font-size: 12.5px;
-  color: #8a94a6;
+  color: var(--libms-text-secondary);
 }
 .confirm-bar .el-button {
   flex-shrink: 0;
@@ -1245,7 +1284,7 @@ onBeforeUnmount(() => {
   align-items: baseline;
   gap: 7px;}
 .today-item.is-warn .today-num {
-  color: #c05621;}
+  color: var(--libms-accent);}
 .step-block.is-disabled {
   opacity: 0.55;}
 .step-no {
@@ -1257,18 +1296,18 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   font-size: 12px;
   font-weight: 600;
-  color: #fff;
-  background: #2b6cb0;}
+  color: var(--libms-text-inverse);
+  background: var(--el-color-primary);}
 .step-label {
   font-size: 14px;
   font-weight: 600;
-  color: #1f2d3d;}
+  color: var(--libms-text-primary);}
 .step-hint {
   font-size: 12px;
-  color: #9aa5b6;}
+  color: var(--libms-text-secondary);}
 .pick-hint {
   font-size: 11.5px;
-  color: #b6c1d1;}
+  color: var(--libms-text-placeholder);}
 .id-avatar {
   flex-shrink: 0;
   width: 44px;
@@ -1279,8 +1318,8 @@ onBeforeUnmount(() => {
   justify-content: center;
   font-size: 18px;
   font-weight: 600;
-  color: #fff;
-  background: linear-gradient(140deg, #4a90d9, #2b6cb0);}
+  color: var(--libms-text-inverse);
+  background: linear-gradient(140deg, var(--el-color-primary-light-3), var(--el-color-primary));}
 .id-main {
   flex: 1;
   min-width: 0;}
@@ -1290,18 +1329,18 @@ onBeforeUnmount(() => {
   gap: 8px;
   font-size: 16px;
   font-weight: 600;
-  color: #16324f;}
+  color: var(--libms-text-primary);}
 .id-no {
   font-size: 12.5px;
   font-weight: 400;
-  color: #7c8ca3;
+  color: var(--libms-text-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;}
 .id-meta {
   margin-top: 4px;
   font-size: 12.5px;
-  color: #5c7189;}
+  color: var(--libms-text-regular);}
 .id-meta b {
-  color: #2b6cb0;}
+  color: var(--el-color-primary);}
 @keyframes idIn {
   from {
     opacity: 0;
@@ -1314,5 +1353,29 @@ onBeforeUnmount(() => {
 }
 .id-sep {
   margin: 0 6px;
-  color: #c7d2e0;}
+  color: var(--libms-text-placeholder);}
+/* ===== 赔偿登记弹窗内部（2026-12-07 P3 改造）===== */
+.dlg-readonly {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 12px;
+  border-radius: var(--libms-radius-control);
+  background: var(--libms-bg-subtle);
+  border: 1px solid var(--libms-border-light);
+  color: var(--libms-text-primary);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.dlg-amount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dlg-amount :deep(.el-input-number) {
+  width: 180px;
+}
+.dlg-amount__unit {
+  color: var(--libms-text-secondary);
+  font-size: var(--libms-font-aux);
+}
 </style>

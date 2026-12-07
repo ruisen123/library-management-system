@@ -113,7 +113,7 @@ const displayTitle = computed(() => {
 /* 后台「编辑图书」的封面预览用：比 xl 再大一档，尽量接近纸质封面的观感（2026-10-25） */
 .book-cover--xxl {
   width: 220px;
-  border-radius: 8px;
+  border-radius: var(--libms-radius-control);
   box-shadow:
     0 10px 26px rgba(16, 24, 40, 0.2),
     0 3px 8px rgba(16, 24, 40, 0.12);
@@ -140,10 +140,10 @@ const displayTitle = computed(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 4px;
+  gap: var(--libms-space-xs);
+  padding: var(--libms-space-xs);
   text-align: center;
-  color: #fff;
+  color: var(--libms-text-inverse);
 }
 
 .book-cover__title {
