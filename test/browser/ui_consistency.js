@@ -243,6 +243,57 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   // E 行高
   ok(agg.rowHeightIssues.length === 0, 'E 每页行高唯一', agg.rowHeightIssues.length ? agg.rowHeightIssues.join(' | ') : '');
 
+  // ===== F 交互反馈（2026-12-08 第二轮体检补：这两条曾被全局规则压平/视觉不可读） =====
+  console.log('\n  F 交互反馈采集 ...');
+  await login('admin');
+  const linkProbe = [];
+  const disabledProbe = [];
+  // 借还页必须有：未选读者/图书时「确认借出」是禁用态，是 F2 的唯一稳定样本来源
+  for (const u of ['/user-manage', '/book-manage', '/notice-manage', '/fine-manage', '/borrow-handle']) {
+    await page.goto(BASE + u, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(1500);
+    // F1：每种语义色的 link 按钮各取一个测 hover
+    const kinds = await page.evaluate(() => {
+      const seen = {};
+      document.querySelectorAll('.el-button.is-link:not(.is-disabled)').forEach((e, i) => {
+        const k = ['danger', 'success', 'warning', 'primary'].find(c => e.classList.contains('el-button--' + c)) || 'plain';
+        if (!seen[k]) seen[k] = i;
+      });
+      return seen;
+    });
+    for (const k of Object.keys(kinds)) {
+      const els = await page.$$('.el-button.is-link:not(.is-disabled)');
+      const el = els[kinds[k]];
+      if (!el) continue;
+      const sig = () => el.evaluate(e => { const s = getComputedStyle(e); return [s.color, s.backgroundColor, s.opacity, s.filter, s.textDecorationLine, s.boxShadow].join('|'); });
+      const before = await sig();
+      await el.hover();
+      await page.waitForTimeout(180);
+      const after = await sig();
+      await page.mouse.move(0, 0);
+      linkProbe.push({ page: u, kind: k, changed: before !== after });
+    }
+    // F2：禁用按钮可读性
+    const d = await page.evaluate(() => [...document.querySelectorAll('.el-button.is-disabled')].map(e => {
+      const s = getComputedStyle(e);
+      return { txt: (e.textContent || '').trim().slice(0, 8), color: s.color, bg: s.backgroundColor, cursor: s.cursor };
+    }));
+    disabledProbe.push(...d.map(x => Object.assign({ page: u }, x)));
+  }
+  const deadLinks = linkProbe.filter(x => !x.changed);
+  ok(linkProbe.length > 0, 'F1 采到 link 按钮', linkProbe.length + ' 个（' + [...new Set(linkProbe.map(x => x.kind))].join('/') + '）');
+  ok(deadLinks.length === 0, 'F1 所有 link 按钮 hover 有反馈',
+    deadLinks.length ? deadLinks.map(x => x.page + ' ' + x.kind).join(' / ') : linkProbe.length + '/' + linkProbe.length + ' 通过');
+  const whiteOnLight = disabledProbe.filter(x => /rgb\(255, 255, 255\)/.test(x.color));
+  const noNotAllowed = disabledProbe.filter(x => x.cursor !== 'not-allowed');
+  // 注意：不能写成 disabledProbe.length === 0 || ... —— 那样「一个都没采到」会静默通过（空集合恒真）。
+  // 借还页的「确认借出」在未选数据时必然是禁用态，所以样本数恒 > 0；采不到说明页面变了或选择器失效。
+  ok(disabledProbe.length > 0, 'F2 采到禁用按钮', disabledProbe.length + ' 个');
+  ok(whiteOnLight.length === 0, 'F2 禁用按钮文字不是白色（浅底白字读不清）',
+    whiteOnLight.length ? whiteOnLight.map(x => x.page + ' "' + x.txt + '"').join(' / ') : (disabledProbe.length + ' 个按钮全部为灰字'));
+  ok(noNotAllowed.length === 0, 'F2 禁用按钮 cursor = not-allowed',
+    noNotAllowed.length ? noNotAllowed.map(x => x.page + ' "' + x.txt + '" cursor=' + x.cursor).join(' / ') : '全部正确');
+
   // ---- 汇总 ----
   const passed = results.filter(r => r.pass).length;
   const failed = results.length - passed;

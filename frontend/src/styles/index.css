@@ -354,13 +354,48 @@ body .el-tag--warning { color: var(--el-color-warning-dark-2); }
 body .el-tag--danger  { color: var(--el-color-danger-dark-2); }
 body .el-tag--info    { color: var(--libms-text-secondary); }
 /* 文字形态的语义按钮（「删除」「发布」「撤回」这类 link 按钮）：
-   文字就是唯一载体，必须够清；同样改用 dark-2。 */
+   文字就是唯一载体，必须够清；同样改用 dark-2。
+   —— 2026-12-08 补 hover：上面三条规则的特异性（0,3,1）高于 EP 自己的
+      `.el-button.is-link:hover`（0,3,0），把 EP 的 hover 变色**压平了**，
+      结果 danger/success/warning 三类 link 按钮鼠标移上去毫无反馈（实测 13 个里 8 个）。
+      这里用 filter 统一加深一档：只改亮度、不覆盖 color，一条规则覆盖所有语义色，
+      不必为每种颜色再写一条 hover 色值。 */
 body .el-button.is-link.el-button--danger  { color: var(--el-color-danger-dark-2); }
 body .el-button.is-link.el-button--success { color: var(--el-color-success-dark-2); }
 body .el-button.is-link.el-button--warning { color: var(--el-color-warning-dark-2); }
+body .el-button.is-link:hover {
+  filter: brightness(0.82);
+}
+/* 键盘聚焦时也要看得见（link 按钮默认没有焦点环） */
+body .el-button.is-link:focus-visible {
+  outline: 2px solid var(--el-color-primary-light-5);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
 /* 按钮/输入圆角对齐 4px 规范（Element 默认即 4px，显式声明防主题漂移） */
 body .el-button {
   border-radius: var(--libms-radius-control);
+}
+
+/* 禁用态（2026-12-08 新增，并订正 docs/06 §5 的写法）
+   —— EP 默认只把背景调成 primary-light-5（#8ab1d9）而文字保持白色，实测对比度约 2:1，
+      「确认借出」未选读者/图书时那行字几乎读不出来；
+   —— 原规范要求「降透明度到 0.5」，但白字在浅蓝底上再降透明度只会更糊，方向是反的。
+      改为「灰底灰字」：既明确不可点，又保证文字可读（placeholder 色对白底 3.17:1）。
+   —— link 按钮没有底色，只改文字色即可。 */
+body .el-button.is-disabled:not(.is-link) {
+  background-color: var(--libms-bg-subtle);
+  border-color: var(--libms-border);
+  color: var(--libms-text-placeholder);
+  opacity: 1;
+  filter: none;
+}
+body .el-button.is-disabled.is-link {
+  color: var(--libms-text-placeholder);
+  filter: none;
+}
+body .el-button.is-disabled {
+  cursor: not-allowed;
 }
 body .el-input__wrapper,
 body .el-select__wrapper,
