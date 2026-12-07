@@ -247,6 +247,60 @@ body .el-table.is-scrolling-left .el-table-fixed-column--left.is-last-column,
 body .el-table.is-scrolling-middle .el-table-fixed-column--left.is-last-column {
   box-shadow: 6px 0 8px -6px rgba(31, 53, 82, 0.12);
 }
+
+/* 12. 表格横向滚动可达性（2026-12-08 · 外部审查 P1）
+   —— 症状：1366×768 下图书管理 12 列（内容 1274px）容器仅 1054px，右侧「馆藏位置」「操作」
+      两列被直接裁掉，既没有滚动条也无法滚动，页面上没有任何提示。
+   —— 根因：EP 会给表格加 `el-table--scrollable-x` 类表示「需要横滚」，但它**不附带
+      overflow-x:auto 规则**；而 `.el-table__body-wrapper` 的默认值是 overflow:hidden，
+      于是内容被硬裁。实测 .el-table__body-wrapper 上只有 5 条 overflow 规则，无一条给 auto；
+      对 scrollLeft 赋值 999 后仍为 0，证明确实滚不动。
+   —— 影响面：仅在 EP 判定「需要横滚」时生效；容器足够宽（如 1600 视口下 1280 容器 ≥ 1274 内容）
+      时 EP 不加该类，规则不命中，宽屏观感零变化。
+   —— 表头不需要单独处理：EP 由 JS 把 headerWrapper.scrollLeft 与 body 同步，
+      overflow:hidden 下设置 scrollLeft 依然生效，只是不显示滚动条。 */
+body .el-table.el-table--scrollable-x .el-table__body-wrapper {
+  overflow-x: auto;
+}
+/* 真正的横滚容器是内层 .el-scrollbar__wrap（实测 cw=1054 / sw=1274 / overflow-x:auto），
+   但 EP 用 --hidden-default 把它的原生滚动条 display:none 掉了；
+   同时自绘的 .el-scrollbar__bar 在本场景下尺寸算成 0（实测 bar 宽高均 0）。
+   结果就是「能滚但完全看不见」——实测 scrollLeft 赋值 9999 后停在 220（= 1274-1054）。
+   这里只对「EP 判定需要横滚」的表格恢复原生滚动条并做瘦身。 */
+body .el-table.el-table--scrollable-x .el-scrollbar__wrap {
+  scrollbar-width: thin; /* Firefox */
+}
+body .el-table.el-table--scrollable-x .el-scrollbar__wrap::-webkit-scrollbar {
+  display: block;
+  height: 10px;
+}
+body .el-table.el-table--scrollable-x .el-scrollbar__wrap::-webkit-scrollbar-thumb {
+  background: var(--libms-border);
+  border-radius: 5px;
+}
+body .el-table.el-table--scrollable-x .el-scrollbar__wrap::-webkit-scrollbar-thumb:hover {
+  background: var(--libms-text-placeholder);
+}
+body .el-table.el-table--scrollable-x .el-scrollbar__wrap::-webkit-scrollbar-track {
+  background: transparent;
+}
+/* 宽表右缘渐隐提示：不滚到底时滚动条可能仍在视口外，用户无从得知「右边还有列」。
+   EP 会实时维护 is-scrolling-left / is-scrolling-middle / is-scrolling-right 三个类，
+   利用它让渐隐只在「右侧还有内容」时出现，滚到最右自动消失，不会误导。 */
+body .el-table.el-table--scrollable-x.is-scrolling-left .el-table__body-wrapper::after,
+body .el-table.el-table--scrollable-x.is-scrolling-middle .el-table__body-wrapper::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 10px; /* 让开横向滚动条的 10px */
+  width: 28px;
+  pointer-events: none;
+  /* 用灰色系而不是白色：表格行底色本身就是白色，白色渐变等于隐形 */
+  background: linear-gradient(to left, rgba(214, 220, 228, 0.95), rgba(214, 220, 228, 0));
+  z-index: 2;
+}
+
 /* 弹窗：8px 圆角 + 轻阴影；标题一级色 600 字重（居中机制见第 10 节，勿动） */
 body .el-dialog {
   border-radius: var(--libms-radius-dialog);
