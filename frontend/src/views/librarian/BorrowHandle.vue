@@ -3,7 +3,7 @@
   <div class="borrow-page">
     <PageHeader title="借还办理" subtitle="扫码或输入读者证、图书编号，一屏内完成借出与归还">
       <template #extra>
-        <el-button link type="primary" size="small" data-testid="borrow-refresh" @click="loadToday"
+        <el-button link type="primary" data-testid="borrow-refresh" @click="loadToday"
           >刷新数据</el-button
         >
       </template>

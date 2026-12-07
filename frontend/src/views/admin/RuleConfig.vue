@@ -43,7 +43,7 @@
         <el-table-column prop="desc" label="规则说明" class-name="cell-secondary" />
         <el-table-column label="不满足时处理" width="260">
           <template #default="{ row }"
-            ><el-tag type="danger" effect="plain">{{ row.deny }}</el-tag></template
+            ><el-tag type="danger" effect="plain" size="small">{{ row.deny }}</el-tag></template
           >
         </el-table-column>
       </el-table>
