@@ -1,77 +1,59 @@
 <template>
-  <!-- 数据总览：统计卡片 + 借阅趋势 + 分类占比 + 热度榜 -->
+  <!-- 数据总览：页头 + 统计卡片 + 借阅趋势/分类占比 + 数据健康诊断 + 热度榜（2026-12-07 P3 重排） -->
   <div v-loading="loading" class="dashboard-page">
-    <!-- 统计卡片 -->
+    <!-- 页头：标题 + 副标题 + 右侧操作（报表导出与巡检从页尾上移到此处） -->
+    <PageHeader title="数据总览" subtitle="馆藏、借阅与数据健康的实时概览">
+      <template #extra>
+        <el-date-picker
+          v-model="exportRange"
+          type="daterange"
+          value-format="YYYY-MM-DD"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          :shortcuts="exportShortcuts"
+          size="default"
+          style="width: 240px"
+        />
+        <el-button :loading="exporting" data-testid="stats-export" @click="doExport">
+          导出报表
+        </el-button>
+      </template>
+    </PageHeader>
+    <div class="page-hint">
+      报表含汇总 / 借阅 / 罚金 / 热门 4 个 sheet；不选日期默认近 30 天，单次最多 20000 行
+    </div>
+
+    <!-- 统计卡片：标签在上、数字在下、配副标题（2026-12-07 P3：图标左数字右 → 上下结构） -->
     <div class="stat-row">
       <div v-for="s in statCards" :key="s.label" class="stat-card">
-        <div class="stat-icon" :style="{ background: s.bg, color: s.color }">
-          <el-icon><component :is="s.icon" /></el-icon>
+        <div class="stat-card__head">
+          <span class="stat-label">{{ s.label }}</span>
+          <span class="stat-icon" :style="{ background: s.bg, color: s.color }">
+            <el-icon :size="18"><component :is="s.icon" /></el-icon>
+          </span>
         </div>
-        <div>
-          <div class="stat-num">{{ s.value }}</div>
-          <div class="stat-label">{{ s.label }}</div>
-        </div>
+        <div class="stat-num">{{ s.value }}</div>
+        <div class="stat-sub">{{ s.sub }}</div>
       </div>
     </div>
 
-    <!-- 图表区 -->
-    <div class="chart-flex" style="margin-bottom: 16px">
-      <div class="page-card" style="margin-bottom: 0">
+    <!-- 图表区：趋势 3fr + 占比 1fr（占比只有 3 个分类，信息量小，不占一半宽） -->
+    <div class="chart-flex">
+      <div class="page-card">
         <div class="card-title">月度借阅量趋势（近 12 个月）</div>
         <div ref="trendRef" style="height: 320px"></div>
       </div>
-      <div class="page-card" style="margin-bottom: 0">
+      <div class="page-card">
         <div class="card-title">分类借阅占比</div>
         <div ref="pieRef" style="height: 320px"></div>
       </div>
     </div>
 
-    <!-- 热度榜 -->
+    <!-- 数据健康诊断（巡检是本项目创新点①，管理员最该先看到，上移到 TOP10 之前） -->
     <div class="page-card">
-      <div class="card-title">借阅热度 TOP10 图书</div>
-      <el-table :data="topBooks" stripe>
-        <el-table-column type="index" label="排名" width="70" align="center" />
-        <el-table-column prop="title" label="书名" min-width="240" />
-        <el-table-column prop="author" label="作者" width="160" />
-        <el-table-column prop="categoryName" label="分类" width="110" />
-        <el-table-column prop="borrowCount" label="累计借阅次数" width="130" sortable />
-      </el-table>
-    </div>
-
-    <!-- 辅助工具区（P2-B：导出/巡检从首屏移到数据主线之后） -->
-    <!-- 报表导出（P2-B 降级为细条工具行，功能全保留） -->
-    <div class="page-card report-card">
-      <div class="report-title">
-        <span class="tool-label">借阅报表导出</span>
-        <span class="report-actions">
-          <el-date-picker
-            v-model="exportRange"
-            type="daterange"
-            value-format="YYYY-MM-DD"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            :shortcuts="exportShortcuts"
-            size="small"
-            style="width: 250px"
-          />
-          <el-button
-            type="primary"
-            size="small"
-            :loading="exporting"
-            data-testid="stats-export"
-            @click="doExport"
-            >导出 Excel</el-button
-          >
-        </span>
-      </div>
-      <span class="report-hint">含汇总/借阅/罚金/热门 4 sheet；不选日期默认近 30 天，单次最多 20000 行</span>
-    </div>
-
-    <!-- 数据健康诊断（只读巡检：检测并定位账实不符，不修改业务数据） -->
-    <div class="page-card" style="margin-bottom: 0">
       <div class="audit-title">
-        <span class="tool-label">数据健康诊断</span>
+        <span class="card-title" style="margin-bottom: 0">数据健康诊断</span>
         <span class="audit-actions">
           <el-tag
             v-if="audit"
@@ -81,12 +63,8 @@
           >
             {{ audit.anomalyItemCount ? '发现 ' + audit.anomalyItemCount + ' 项异常' : '全部通过' }}
           </el-tag>
-          <el-button type="primary" size="small" :loading="auditing" @click="doAudit">
-            开始巡检
-          </el-button>
-          <el-button size="small" :loading="scanning" @click="doScanNotifications">
-            补扫通知
-          </el-button>
+          <el-button type="primary" :loading="auditing" @click="doAudit">开始巡检</el-button>
+          <el-button :loading="scanning" @click="doScanNotifications">补扫通知</el-button>
         </span>
       </div>
 
@@ -96,34 +74,60 @@
       </div>
 
       <template v-else>
-        <div class="audit-meta">
-          快照时点 {{ audit.snapshotAt }} ｜ 规则 {{ audit.ruleCount }} 条 / 检查项
-          {{ audit.checkCount }} 项 ｜ 通过 {{ audit.passedCount }} 项 ｜ 异常
-          {{ audit.anomalyItemCount }} 项（高 {{ audit.highCount }} / 中
-          {{ audit.mediumCount }} / 低 {{ audit.lowCount }}）
+        <div class="audit-metrics">
+          <div class="audit-metric">
+            <span class="audit-metric__label">规则数</span>
+            <span class="audit-metric__num">{{ audit.ruleCount }}</span>
+          </div>
+          <div class="audit-metric">
+            <span class="audit-metric__label">检查项</span>
+            <span class="audit-metric__num">{{ audit.checkCount }}</span>
+          </div>
+          <div class="audit-metric">
+            <span class="audit-metric__label">通过</span>
+            <span class="audit-metric__num is-pass">{{ audit.passedCount }}</span>
+          </div>
+          <div class="audit-metric">
+            <span class="audit-metric__label">异常</span>
+            <span class="audit-metric__num" :class="{ 'is-fail': audit.anomalyItemCount > 0 }">
+              {{ audit.anomalyItemCount }}
+            </span>
+          </div>
+          <div class="audit-metric">
+            <span class="audit-metric__label">快照时点</span>
+            <span class="audit-metric__time">{{ audit.snapshotAt }}</span>
+          </div>
         </div>
         <el-alert
           :type="audit.anomalyItemCount ? 'warning' : 'success'"
           :closable="false"
           show-icon
           :title="audit.conclusion"
-          style="margin: 10px 0"
+          style="margin: 12px 0"
         />
         <el-table :data="audit.items" size="small" stripe max-height="320">
-          <el-table-column prop="ruleId" label="编号" width="80" />
-          <el-table-column prop="name" label="检查项" min-width="170" />
-          <el-table-column prop="level" label="层级" width="70" align="center" />
-          <el-table-column label="结果" width="80" align="center">
+          <el-table-column prop="ruleId" label="编号" width="72" />
+          <el-table-column prop="name" label="检查项" min-width="180">
+            <template #default="{ row }">
+              <span class="cell-primary">{{ row.name }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="level" label="层级" width="64" />
+          <el-table-column label="结果" width="76">
             <template #default="{ row }">
               <el-tag :type="row.passed ? 'success' : 'danger'" size="small">
                 {{ row.passed ? '通过' : '异常' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="count" label="异常行数" width="90" align="right" />
+          <el-table-column prop="count" label="异常行数" width="88">
+            <template #default="{ row }">
+              <span class="cell-num">{{ row.count }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="定位 / 期望值" min-width="260">
             <template #default="{ row }">
-              <span v-if="row.passed" class="audit-expect">{{ row.expected }}</span>
+              <span v-if="row.passed" class="cell-secondary">{{ row.expected }}</span>
               <span v-else class="audit-hit">
                 {{ row.samples && row.samples.length ? row.samples.join('，') : row.expected }}
               </span>
@@ -133,6 +137,37 @@
       </template>
     </div>
 
+    <!-- 热度榜：主次列分层（书名加粗一级色、作者次级色、分类用标签、数字等宽右对齐） -->
+    <div class="page-card">
+      <div class="card-title">借阅热度 TOP10 图书</div>
+      <el-table :data="topBooks" stripe>
+        <el-table-column type="index" label="排名" width="64">
+          <template #default="{ $index }">
+            <span class="rank-badge" :class="{ 'is-top': $index < 3 }">{{ $index + 1 }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="title" label="书名" min-width="240">
+          <template #default="{ row }">
+            <span class="cell-primary">{{ row.title }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="author" label="作者" min-width="160">
+          <template #default="{ row }">
+            <span class="cell-secondary">{{ row.author }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="categoryName" label="分类" width="130">
+          <template #default="{ row }">
+            <el-tag size="small" effect="plain">{{ row.categoryName }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="borrowCount" label="累计借阅" width="120" sortable>
+          <template #default="{ row }">
+            <span class="cell-num">{{ row.borrowCount }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
   </div>
 </template>
 
@@ -148,6 +183,7 @@ import { runAudit } from '@/api/audit'
 import { scanNotifications } from '@/api/notification'
 import { msg } from '@/utils/message'
 import { saveBlobResponse } from '@/utils/download'
+import PageHeader from '@/components/layout/PageHeader.vue'
 
 echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
 
@@ -221,7 +257,10 @@ const exportShortcuts = [
     text: '上月',
     value: () => {
       const now = new Date()
-      return [new Date(now.getFullYear(), now.getMonth() - 1, 1), new Date(now.getFullYear(), now.getMonth(), 0)]
+      return [
+        new Date(now.getFullYear(), now.getMonth() - 1, 1),
+        new Date(now.getFullYear(), now.getMonth(), 0)
+      ]
     }
   }
 ]
@@ -273,36 +312,81 @@ async function doAudit() {
   }
 }
 
+/* ===== 图表配色 =====
+   ECharts 在 <canvas> 里绘制，**不认 CSS 变量**，拿到的是计算后的具体色值。
+   所以这里分两类处理：
+   ① 与品牌/主题相关的色（主色、轴线、分割线、反白文字）→ 用 token() 从 :root 读，
+      改主色时图表自动跟随，不用回来改两遍。
+   ② 统计卡片的 5 色主题板（主蓝 / 青 / 橙棕 / 绿 / 紫）→ 属于图表装饰色板，
+      不是品牌令牌体系，集中定义在 CHART_PALETTE 一处，避免散落各处。 */
+const CHART_PALETTE = ['#2B6CB0', '#2C7A7B', '#C05621', '#529B4E', '#7C5CBF']
+
+/** 读设计令牌的实际色值（ECharts 不接受 CSS 变量） */
+function token(name, fallback) {
+  if (typeof document === 'undefined') return fallback
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return v || fallback
+}
+
+/** #RRGGBB → rgba(r,g,b,alpha)：面积填充要透明度，而 ECharts 不认 var() */
+function alphaOf(hexColor, alpha) {
+  const h = String(hexColor).replace('#', '')
+  const n =
+    h.length === 3
+      ? h
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : h
+  const r = parseInt(n.slice(0, 2), 16)
+  const g = parseInt(n.slice(2, 4), 16)
+  const b = parseInt(n.slice(4, 6), 16)
+  return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')'
+}
+
 // 统计卡片（值来自 overview，样式色按设计规范）
+// 2026-12-07 P3：新增 sub 副标题 —— 纯前端用 overview 已有 6 个字段交叉组合，**不调新接口、不改后端**
+// 注意：sub 必须用 overview（真实值）而不是 shown（600ms 动画中间值），否则副标题会跟主数字一起跳动
 const statCards = computed(() => [
   {
     label: '图书品种',
     value: shown.bookKinds,
+    sub: `馆藏 ${overview.totalStock} 册`,
     icon: 'Collection',
-    bg: '#EBF3FB',
-    color: '#2B6CB0'
+    bg: token('--el-color-primary-light-9', '#EBF3FB'),
+    color: CHART_PALETTE[0]
   },
   {
     label: '馆藏总册数',
     value: shown.totalStock,
+    sub: `${overview.bookKinds} 个品种`,
     icon: 'Files',
     bg: '#E6F4F0',
-    color: '#2C7A7B'
+    color: CHART_PALETTE[1]
   },
-  { label: '当前在借', value: shown.onBorrow, icon: 'Tickets', bg: '#FBEEE3', color: '#C05621' },
+  {
+    label: '当前在借',
+    value: shown.onBorrow,
+    sub: `今日借出 ${overview.todayBorrow} 册`,
+    icon: 'Tickets',
+    bg: '#FBEEE3',
+    color: CHART_PALETTE[2]
+  },
   {
     label: '注册读者',
     value: shown.readerCount,
+    sub: `今日归还 ${overview.todayReturn} 册`,
     icon: 'UserFilled',
     bg: '#EAF5E6',
-    color: '#529B4E'
+    color: CHART_PALETTE[3]
   },
   {
     label: '今日借/还（次）',
     value: shown.todayBorrow + ' / ' + shown.todayReturn,
+    sub: `借 ${overview.todayBorrow} · 还 ${overview.todayReturn}`,
     icon: 'Calendar',
     bg: '#EDEAF6',
-    color: '#7C5CBF'
+    color: CHART_PALETTE[4]
   }
 ])
 
@@ -324,21 +408,29 @@ async function loadData() {
 }
 
 function renderTrend(data) {
+  const primaryColor = token('--el-color-primary', CHART_PALETTE[0])
   trendChart?.dispose()
   trendChart = echarts.init(trendRef.value)
   trendChart.setOption({
     grid: { left: 40, right: 20, top: 30, bottom: 30 },
-    xAxis: { type: 'category', data: data.months, axisLine: { lineStyle: { color: '#E4E7ED' } } },
-    yAxis: { type: 'value', splitLine: { lineStyle: { color: '#F5F7FA' } } },
+    xAxis: {
+      type: 'category',
+      data: data.months,
+      axisLine: { lineStyle: { color: token('--libms-border', '#E4E7ED') } }
+    },
+    yAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: token('--libms-border-light', '#F5F7FA') } }
+    },
     tooltip: { trigger: 'axis' },
     series: [
       {
         type: 'line',
         data: data.values,
         smooth: true,
-        itemStyle: { color: '#2B6CB0' },
-        lineStyle: { width: 3, color: '#2B6CB0' },
-        areaStyle: { color: 'rgba(43,108,176,0.10)' }
+        itemStyle: { color: primaryColor },
+        lineStyle: { width: 3, color: primaryColor },
+        areaStyle: { color: alphaOf(primaryColor, 0.1) }
       }
     ]
   })
@@ -350,13 +442,24 @@ function renderPie(data) {
   pieChart.setOption({
     tooltip: { trigger: 'item' },
     legend: { bottom: 0, icon: 'circle', itemWidth: 8 },
-    color: ['#2B6CB0', '#2C7A7B', '#C05621', '#67C23A', '#E6A23C'],
+    color: CHART_PALETTE,
     series: [
       {
         type: 'pie',
-        radius: ['42%', '68%'],
-        center: ['50%', '45%'],
-        label: { formatter: '{b}\n{d}%' },
+        // 2026-12-07 P3：卡片缩到 1fr（约 326px）后，'{b}\n{d}%' 的分类名放不下被截断
+        // （截图实测「文学 37.5%」只剩「3」）。分类名已由底部图例给出，标签只留百分比。
+        // 2026-12-07 P3 二次修：外侧标签仍被裁（实测「37...」）。canvas 仅 286px 宽，外侧引线没空间，
+        // 改为内侧标签（position: inside）——不依赖卡片外部空间，窄卡片下永远不会被裁。
+        radius: ['46%', '70%'],
+        center: ['50%', '44%'],
+        label: {
+          formatter: '{d}%',
+          position: 'inside',
+          fontSize: 12,
+          color: token('--libms-text-inverse', '#fff'),
+          fontWeight: 600
+        },
+        labelLine: { show: false },
         data
       }
     ]
@@ -383,66 +486,177 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 统计卡片与图表布局类已在全局样式定义，此处仅补充"数据健康诊断"卡片样式 */
+/* 2026-12-07 P3：统计卡改「标签在上、数字在下」+ 副标题；图表 3fr+1fr；巡检指标块化 */
 /* 底部留白：助理浮动按钮固定在内容区左下（距视口底 24px、高 52px），
    滚到底时避免盖住最后的卡片/表格（实测原遮挡 1926~1939 px²）。 */
 .dashboard-page {
   padding-bottom: 96px;
 }
+
+/* 页头下方的报表说明小字 */
+.page-hint {
+  margin: -8px 0 var(--libms-page-gap);
+  font-size: var(--libms-font-aux);
+  line-height: 18px;
+  color: var(--libms-text-secondary);
+}
+
+/* —— 统计卡 —— */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--libms-page-gap);
+  margin-bottom: var(--libms-page-gap);
+}
+.stat-card {
+  background: var(--libms-bg-card);
+  border-radius: var(--libms-radius-card);
+  box-shadow: var(--libms-shadow-card);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition:
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+.stat-card:hover {
+  box-shadow: var(--libms-shadow-card-hover);
+  transform: translateY(-2px);
+}
+.stat-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.stat-label {
+  font-size: var(--libms-font-secondary);
+  line-height: 20px;
+  color: var(--libms-text-secondary);
+}
+.stat-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--libms-radius-control);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.stat-num {
+  font-size: var(--libms-font-stat);
+  font-weight: 680;
+  letter-spacing: -1px;
+  line-height: 38px;
+  color: var(--libms-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.stat-sub {
+  font-size: var(--libms-font-aux);
+  line-height: 18px;
+  color: var(--libms-text-secondary);
+}
+
+/* —— 图表区：趋势 3fr + 占比 1fr —— */
+.chart-flex {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(280px, 1fr);
+  gap: var(--libms-page-gap);
+  margin-bottom: var(--libms-page-gap);
+}
+.chart-flex .page-card {
+  margin-bottom: 0;
+}
+@media (max-width: 1200px) {
+  .chart-flex {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 1280px) {
+  .stat-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* —— 热度榜排名徽标 —— */
+.rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--libms-radius-pill);
+  font-size: var(--libms-font-aux);
+  font-weight: 600;
+  color: var(--libms-text-secondary);
+  background: var(--libms-bg-subtle);
+}
+.rank-badge.is-top {
+  color: var(--libms-text-inverse);
+  background: var(--el-color-primary);
+}
+
+/* —— 数据健康诊断 —— */
 .audit-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 .audit-actions {
   display: flex;
   align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .audit-hint {
   color: var(--libms-text-regular);
-  font-size: 13px;
+  font-size: var(--libms-font-secondary);
   line-height: 1.9;
 }
-.audit-meta {
-  color: var(--libms-text-regular);
-  font-size: 13px;
+.audit-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(180px, 1.6fr);
+  gap: 12px;
+  margin-bottom: 4px;
 }
-.audit-expect {
+.audit-metric {
+  background: var(--libms-bg-subtle);
+  border-radius: var(--libms-radius-control);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.audit-metric__label {
+  font-size: var(--libms-font-aux);
+  line-height: 18px;
   color: var(--libms-text-secondary);
-  font-size: 12px;
+}
+.audit-metric__num {
+  font-size: 20px;
+  font-weight: 680;
+  line-height: 28px;
+  color: var(--libms-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.audit-metric__num.is-pass {
+  color: var(--el-color-success);
+}
+.audit-metric__num.is-fail {
+  color: var(--el-color-danger);
+}
+.audit-metric__time {
+  font-size: var(--libms-font-secondary);
+  line-height: 28px;
+  color: var(--libms-text-regular);
+  font-variant-numeric: tabular-nums;
 }
 .audit-hit {
   color: var(--libms-accent);
-  font-weight: 600;
-  font-size: 12px;
-}
-
-/* 辅助工具区（P2-B）：标签 14px/600，无主色竖条，不与数据卡抢视觉 */
-.tool-label {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--libms-text-primary);
-}
-.report-card {
-  margin-bottom: 16px;
-  padding: 12px 16px;
-}
-.report-title {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.report-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: auto;
-}
-.report-hint {
-  color: var(--libms-text-secondary);
-  font-size: 12px;
-  line-height: 1.6;
+  font-weight: 400;
+  font-size: var(--libms-font-aux);
 }
 </style>

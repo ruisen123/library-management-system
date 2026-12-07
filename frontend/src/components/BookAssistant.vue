@@ -226,7 +226,8 @@ async function searchBook(q) {
   const lines = recs.map((b) => {
     // 与读者端同口径：待取预约占用副本，真实可借数 = stock - reservedCount
     const stock = Math.max(0, Number(b.stock || 0) - Number(b.reservedCount || 0))
-    const state = stock > 0 ? '<b>可借 ' + stock + ' 本</b>' : '<span style="color:#c05621">已全部借出</span>'
+    // v-html 插入的节点不带 data-v-xxx，scoped 样式对它无效，只能用全局类（index.css 的 .text-warning）
+    const state = stock > 0 ? '<b>可借 ' + stock + ' 本</b>' : '<span class="text-warning">已全部借出</span>'
     return '· 《' + escapeHtml(b.title) + '》' + state + (b.location ? '，在 ' + escapeHtml(b.location) : '')
   })
   return '找到 ' + recs.length + ' 本：<br>' + lines.join('<br>')
@@ -273,8 +274,8 @@ async function ask(text) {
   border-radius: 50%;
   border: none;
   cursor: pointer;
-  color: #fff;
-  background: linear-gradient(140deg, #4a90d9, #2b6cb0);
+  color: var(--libms-text-inverse);
+  background: linear-gradient(140deg, var(--el-color-primary-light-3), var(--el-color-primary));
   box-shadow: 0 6px 18px rgba(43, 108, 176, 0.36);
   display: flex;
   align-items: center;
@@ -296,7 +297,7 @@ async function ask(text) {
 .chat-list {
   flex: 1;
   overflow-y: auto;
-  padding: 4px 2px 8px;
+  padding: var(--libms-space-xs) 2px var(--libms-space-sm);
 }
 .msg {
   display: flex;
@@ -312,49 +313,49 @@ async function ask(text) {
   max-width: 88%;
   padding: 9px 12px;
   border-radius: 10px;
-  font-size: 13px;
+  font-size: var(--libms-font-secondary);
   line-height: 1.65;
   word-break: break-word;
 }
 .msg--bot .msg-bubble {
-  background: #f2f7fd;
-  color: #33415c;
+  background: var(--el-color-primary-light-9);
+  color: var(--libms-text-primary);
   border-top-left-radius: 3px;
 }
 .msg--user .msg-bubble {
-  background: #2b6cb0;
-  color: #fff;
+  background: var(--el-color-primary);
+  color: var(--libms-text-inverse);
   border-top-right-radius: 3px;
 }
 .msg-thinking {
-  color: #8a94a6 !important;
-  background: #f7f9fc !important;
+  color: var(--libms-text-secondary) !important;
+  background: var(--libms-bg-subtle) !important;
 }
 
 .quick-ask {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--libms-space-sm);
   padding: 6px 0 10px;
 }
 .quick-chip {
   padding: 5px 11px;
-  border-radius: 14px;
-  font-size: 12px;
-  color: #2b6cb0;
-  background: #f0f7ff;
-  border: 1px solid #d8e8fa;
+  border-radius: var(--libms-radius-pill);
+  font-size: var(--libms-font-aux);
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-8);
   cursor: pointer;
   transition: background 0.16s ease;
 }
 .quick-chip:hover {
-  background: #e4f0fd;
+  background: var(--el-color-primary-light-8);
 }
 
 .chat-input {
   display: flex;
-  gap: 8px;
+  gap: var(--libms-space-sm);
   padding-top: 10px;
-  border-top: 1px solid #eef2f7;
+  border-top: 1px solid var(--libms-border-light);
 }
 </style>

@@ -1,37 +1,40 @@
 <template>
-  <!-- 侧边导航：深墨蓝背景，按当前角色动态显示菜单 -->
-  <el-aside :width="collapsed ? '64px' : '240px'" class="layout-aside">
+  <!-- 侧边导航：浅色方案 + 按角色分组（2026-12-07 P2：宽度 240→232，深墨蓝→浅色） -->
+  <el-aside :width="collapsed ? '64px' : '232px'" class="layout-aside">
     <div class="brand">
-      <el-icon color="#2B6CB0"><Reading /></el-icon>
+      <el-icon color="var(--el-color-primary)"><Reading /></el-icon>
       <span v-show="!collapsed">LibMS 借阅系统</span>
     </div>
     <el-menu
       :default-active="activeMenu"
       :collapse="collapsed"
-      background-color="#1F3552"
-      text-color="#D5DDE8"
-      active-text-color="#FFFFFF"
+      background-color="var(--libms-sidebar-bg)"
+      text-color="var(--libms-sidebar-text)"
+      active-text-color="var(--el-color-primary)"
       :collapse-transition="false"
       router
     >
-      <el-menu-item
-        v-for="m in menus"
-        :key="m.path"
-        :index="'/' + m.path"
-        :data-testid="'menu-' + m.path"
-      >
-        <el-icon><component :is="m.meta.icon" /></el-icon>
-        <template #title>
-          <span class="menu-row">
-            <span class="menu-label">{{ menuTitle(m.path, m.meta.title, userStore.role) }}</span>
-            <!-- 读者有未缴罚金时，在「我的借阅」旁给一行小红字，不打扰但看得见 -->
-            <span v-if="showFineHint(m)" class="menu-fine-hint">{{ unpaidFineCount }} 笔待缴</span>
-            <span v-if="showReservationHint(m)" class="menu-reserve-hint"
-              >{{ reservationReadyCount }} 本待取</span
-            >
-          </span>
-        </template>
-      </el-menu-item>
+      <template v-for="group in groupedMenus" :key="group.title">
+        <div v-if="!collapsed" class="menu-group-title">{{ group.title }}</div>
+        <el-menu-item
+          v-for="m in group.items"
+          :key="m.path"
+          :index="'/' + m.path"
+          :data-testid="'menu-' + m.path"
+        >
+          <el-icon><component :is="m.meta.icon" /></el-icon>
+          <template #title>
+            <span class="menu-row">
+              <span class="menu-label">{{ menuTitle(m.path, m.meta.title, userStore.role) }}</span>
+              <!-- 读者有未缴罚金时，在「我的借阅」旁给一行小红字，不打扰但看得见 -->
+              <span v-if="showFineHint(m)" class="menu-fine-hint">{{ unpaidFineCount }} 笔待缴</span>
+              <span v-if="showReservationHint(m)" class="menu-reserve-hint"
+                >{{ reservationReadyCount }} 本待取</span
+              >
+            </span>
+          </template>
+        </el-menu-item>
+      </template>
     </el-menu>
   </el-aside>
 </template>
@@ -78,6 +81,48 @@ const menus = computed(() => {
 
 const activeMenu = computed(() => '/' + route.path.split('/')[1])
 
+/**
+ * 菜单分组（2026-12-07 P2 新增）。
+ *
+ * 关键约束：分组的**排列顺序必须由 menus computed 的既有顺序推导**，
+ * 不能用固定的 GROUP_DEFS 顺序，否则会破坏角色排序语义
+ * （实测踩过：READER 的 book-search→my-borrow→notice-manage→rule-config→profile
+ *  被固定组序打乱成 notice-manage→rule-config→profile→book-search→my-borrow）。
+ *
+ * 做法：遍历 menus.value，按 path 查它属于哪一组，组首次出现时建组。
+ * 这样组的先后 = 角色排序里第一项的先后，组内顺序 = 角色排序里的相对顺序。
+ */
+const GROUP_OF_PATH = {
+  'borrow-handle': '业务',
+  'borrow-record': '业务',
+  'fine-manage': '业务',
+  'book-manage': '业务',
+  'notice-manage': '业务',
+  'category-manage': '资料',
+  'publisher-manage': '资料',
+  'rule-config': '资料',
+  dashboard: '系统',
+  'user-manage': '系统',
+  'operation-log': '系统',
+  profile: '系统',
+  'book-search': '我的',
+  'my-borrow': '我的'
+}
+
+const groupedMenus = computed(() => {
+  const groups = []
+  const indexOf = {}
+  for (const m of menus.value) {
+    const title = GROUP_OF_PATH[m.path] || '其他'
+    if (!(title in indexOf)) {
+      indexOf[title] = groups.length
+      groups.push({ title, items: [] })
+    }
+    groups[indexOf[title]].items.push(m)
+  }
+  return groups
+})
+
 const userStore = useUserStore()
 const unpaidFineCount = computed(() => userStore.unpaidFineCount)
 const reservationReadyCount = computed(() => userStore.reservationReadyCount)
@@ -111,21 +156,32 @@ watch(
 
 <style scoped>
 .layout-aside {
-  background: var(--libms-aside);
+  /* 2026-12-07 P2：深墨蓝 → 浅色方案；右边界用 1px 分隔线与内容区区分 */
+  background: var(--libms-sidebar-bg);
+  border-right: 1px solid var(--libms-border-light);
   transition: width 0.2s;
   overflow-x: hidden;
 }
 .brand {
-  height: 60px;
+  height: 56px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  color: #fff;
+  color: var(--libms-text-primary);
   font-size: 17px;
   font-weight: 600;
-  background: var(--libms-aside-deep);
+  background: var(--libms-sidebar-bg);
+  border-bottom: 1px solid var(--libms-border-light);
   white-space: nowrap;
+}
+/* 组标题（折叠态由模板 v-if 隐藏，不占空间） */
+.menu-group-title {
+  padding: 16px 20px 6px;
+  font-size: var(--libms-font-aux);
+  font-weight: 600;
+  color: var(--libms-sidebar-icon);
+  letter-spacing: 0.5px;
 }
 .layout-aside :deep(.el-menu) {
   border-right: none;
@@ -149,9 +205,10 @@ watch(
   border-radius: var(--libms-radius-pill);
   font-size: 11px;
   line-height: 16px;
-  color: #ffb4b4;
-  background: rgba(255, 90, 90, 0.16);
-  border: 1px solid rgba(255, 120, 120, 0.28);
+  /* 2026-12-07 P2：浅色侧栏上改用深红字 + 浅红底（原浅粉字在白底上对比不足） */
+  color: var(--el-color-danger);
+  background: var(--el-color-danger-light-9);
+  border: 1px solid var(--el-color-danger-light-7);
   animation: fineBlink 2.4s ease-in-out infinite;
 }
 /* 红字轻微呼吸，吸引注意但不刺眼 */
@@ -171,9 +228,10 @@ watch(
   border-radius: var(--libms-radius-pill);
   font-size: 11px;
   line-height: 16px;
-  color: #b8f0d0;
-  background: rgba(60, 200, 120, 0.16);
-  border: 1px solid rgba(90, 220, 150, 0.28);
+  /* 2026-12-07 P2：浅色侧栏上改用深绿字 + 浅绿底 */
+  color: var(--el-color-success);
+  background: var(--el-color-success-light-9);
+  border: 1px solid var(--el-color-success-light-7);
   animation: fineBlink 2.4s ease-in-out infinite;
 }
 /* 折叠时只留图标，提示会挤，直接隐藏 */
@@ -181,13 +239,18 @@ watch(
 .layout-aside:has(:deep(.el-menu--collapse)) .menu-reserve-hint {
   display: none;
 }
-/* 激活项：柔和主色底 + 左侧 3px 主色指示条（2026-11-18 P1：整条亮蓝突兀，
-   改为半透明主色底，文字保持白色高对比；宽度/路由/排序不变） */
+/* 菜单项：圆角 + 两侧留白，激活项浅蓝底（2026-12-07 P2 替换旧深色方案） */
+.layout-aside :deep(.el-menu-item) {
+  margin: 2px 12px;
+  border-radius: var(--libms-radius-control);
+  height: 44px;
+  line-height: 44px;
+}
 .layout-aside :deep(.el-menu-item.is-active) {
-  background: rgba(43, 108, 176, 0.32) !important;
-  box-shadow: inset 3px 0 0 var(--el-color-primary);
+  background: var(--libms-sidebar-active-bg) !important;
+  font-weight: 600;
 }
 .layout-aside :deep(.el-menu-item:hover) {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--libms-sidebar-hover-bg);
 }
 </style>

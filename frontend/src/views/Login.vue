@@ -1,30 +1,33 @@
 <template>
-  <!-- 登录页：①z 底层=完整图书馆照片 ②z 中层=向右渐变遮罩 ③z 顶层=右侧登录界面 -->
+  <!-- 登录页：左品牌区（知识蓝渐变）+ 右表单区（居中 400px）。不放照片、不插画 -->
   <div class="login-page">
-    <!-- ① 底层：完整照片（不裁切） -->
-    <div class="bg-photo" :style="photoStyle"></div>
-    <!-- ② 中层：向右渐变，照片向右淡出成白 -->
-    <div class="bg-fade"></div>
+    <!-- ===== 左：品牌区 45% ===== -->
+    <aside class="brand-side">
+      <div class="brand-inner">
+        <div class="brand-name">LibMS</div>
+        <div class="brand-sub">图书借阅管理系统</div>
+        <p class="brand-desc">面向中小型图书馆的借还管理平台</p>
+        <div class="brand-feats">借还 · 预约 · 巡检</div>
+      </div>
+    </aside>
 
-    <!-- ③ 顶层：品牌与登录卡合为一张卡（2026-11-18 P2-A：消除"两块拼接"感），浮在照片之上 -->
-    <main class="foreground">
-      <div class="login-card">
-        <div class="brand">
-          <h1 class="brand-title">LibMS 图书借阅管理系统</h1>
-          <p class="brand-sub">面向中小型图书馆的借还管理平台</p>
-        </div>
-        <div class="login-title">{{ mode === 'login' ? '欢迎登录' : '注册读者证' }}</div>
-        <div class="login-sub">
+    <!-- ===== 右：表单区 55% ===== -->
+    <main class="form-side">
+      <div class="form-wrap">
+        <h1 class="login-title">{{ mode === 'login' ? '欢迎登录' : '注册读者证' }}</h1>
+        <p class="login-sub">
           {{
             mode === 'login'
               ? '请使用系统分配的账号进入'
               : '填写信息后即可自助借阅，注册成功自动登录'
           }}
-        </div>
+        </p>
 
+        <!-- ========== 登录 ========== -->
         <template v-if="mode === 'login'">
           <el-form
             ref="formRef"
+            class="login-form"
             :model="form"
             :rules="rules"
             label-position="top"
@@ -57,9 +60,9 @@
               </el-input>
             </el-form-item>
             <el-button
+              class="btn-primary-full"
               type="primary"
               size="large"
-              style="width: 100%"
               :loading="loading"
               data-testid="login-submit"
               @click="handleLogin"
@@ -70,46 +73,50 @@
 
           <div class="mode-switch">
             <span>还没有读者证？</span>
-            <el-button link type="primary" data-testid="register-toggle" @click="switchMode('register')">
+            <el-button
+              link
+              type="primary"
+              data-testid="register-toggle"
+              @click="switchMode('register')"
+            >
               立即注册
             </el-button>
           </div>
 
-          <template v-if="showQuickLogin">
-            <el-divider style="margin: 14px 0 12px">
-              <span class="divider-text">演示账号一键登录（密码 123456）</span>
-            </el-divider>
-            <div class="quick-list">
-              <el-button class="quick-btn" data-testid="quick-login-admin" @click="quickLogin('admin')">
-                <el-icon class="quick-ico"><Setting /></el-icon>
-                <span class="quick-name">系统管理员</span>
-                <span class="quick-acc">admin</span>
+          <!-- 演示账号：视觉降级为小按钮，点击直接登录（沿用 quickLogin，不需再点主按钮） -->
+          <div v-if="showQuickLogin" class="demo-area">
+            <div class="demo-label">演示账号（密码 123456）</div>
+            <div class="demo-btns">
+              <el-button
+                class="demo-btn"
+                data-testid="quick-login-admin"
+                @click="quickLogin('admin')"
+              >
+                系统管理员
               </el-button>
               <el-button
-                class="quick-btn"
+                class="demo-btn"
                 data-testid="quick-login-librarian"
                 @click="quickLogin('librarian01')"
               >
-                <el-icon class="quick-ico"><Tickets /></el-icon>
-                <span class="quick-name">图书管理员</span>
-                <span class="quick-acc">librarian01</span>
+                图书管理员
               </el-button>
               <el-button
-                class="quick-btn"
+                class="demo-btn"
                 data-testid="quick-login-reader"
                 @click="quickLogin('reader001')"
               >
-                <el-icon class="quick-ico"><UserFilled /></el-icon>
-                <span class="quick-name">读者（张三）</span>
-                <span class="quick-acc">reader001</span>
+                读者
               </el-button>
             </div>
-          </template>
+          </div>
         </template>
 
+        <!-- ========== 注册 ========== -->
         <template v-else>
           <el-form
             ref="registerRef"
+            class="login-form"
             :model="registerForm"
             :rules="registerRules"
             label-position="top"
@@ -153,7 +160,7 @@
               </el-input>
             </el-form-item>
             <el-form-item prop="gender">
-              <el-select v-model="registerForm.gender" size="large" style="width: 100%">
+              <el-select v-model="registerForm.gender" class="select-full" size="large">
                 <el-option label="性别（选填）：未知" :value="0" />
                 <el-option label="男" :value="1" />
                 <el-option label="女" :value="2" />
@@ -198,9 +205,9 @@
               </el-input>
             </el-form-item>
             <el-button
+              class="btn-primary-full"
               type="primary"
               size="large"
-              style="width: 100%"
               :loading="registering"
               data-testid="register-submit"
               @click="handleRegister"
@@ -217,7 +224,6 @@
           </div>
         </template>
 
-        <!-- 技术栈：降为卡片底部辅助行，不与品牌抢视觉（P2-A） -->
         <div class="tech-line">
           <el-icon :size="13"><Reading /></el-icon>
           <span>Spring Boot 3.2 · Vue 3 · MySQL 8</span>
@@ -234,12 +240,9 @@ import { useUserStore } from '@/stores/user'
 import { ROLE_HOME, setupDynamicRoutes } from '@/router'
 import { msg } from '@/utils/message'
 import { roleText } from '@/utils/dict'
-import loginBg from '@/assets/login-bg.jpg'
 
 const router = useRouter()
 const userStore = useUserStore()
-
-const photoStyle = { backgroundImage: 'url(' + loginBg + ')' }
 
 /** 演示账号一键登录开关：开发环境 true，生产构建 false（见 .env.*） */
 const showQuickLogin = import.meta.env.VITE_DEMO_QUICK_LOGIN === 'true'
@@ -380,206 +383,228 @@ async function quickLogin(username) {
 </script>
 
 <style scoped>
+/* ============================================================
+   登录页 · 左品牌区（45%）+ 右表单区（55%）
+   令牌：颜色/间距/圆角全部走 --libms-* 与 --el-color-*，本文件无十六进制色值
+   ============================================================ */
+
 .login-page {
-  position: relative;
-  min-height: 100vh;
-  /* 注册态字段较多，窄屏允许纵向滚动；横向仍裁切，避免背景图出现左右滚动条 */
-  overflow-x: hidden;
-  overflow-y: auto;
-  background: #eaf2fb;
-}
-
-/* ===== ① 底层：完整照片 ===== */
-.bg-photo {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background-repeat: no-repeat;
-  /* 图已裁成 16:9；用 cover 铺满视口，避免 contain 在右侧/上下留出断层白边 */
-  background-size: cover;
-  background-position: center;
-}
-
-/* ===== ② 中层：向右渐变 ===== */
-.bg-fade {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  /* 左 1/3 完全透出照片，到 82% 已纯白：右侧文字与卡片压在干净底上，不再被书脊纹理干扰 */
-  background: linear-gradient(
-    to right,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.06) 30%,
-    rgba(255, 255, 255, 0.38) 48%,
-    rgba(255, 255, 255, 0.78) 62%,
-    rgba(255, 255, 255, 0.95) 72%,
-    #ffffff 82%
-  );
-}
-
-/* ===== ③ 顶层：登录界面 ===== */
-.foreground {
-  position: relative;
-  z-index: 10;
-  /* border-box 让 min-height:100vh 含住上下 padding，否则页面会高出视口出现滚动条 */
+  display: flex;
   box-sizing: border-box;
+  /* dvh 让手机浏览器地址栏收放时自动贴合；旧浏览器回退到 vh */
   min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--libms-bg-subtle);
+}
+
+/* ===== 左：品牌区 ===== */
+.brand-side {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
   justify-content: center;
-  padding: 4.5vh 5.5vw 4.5vh 0;
-}
-
-/* 品牌区：卡片内顶部标题组，不再独立成块（P2-A） */
-.brand {
-  padding-bottom: 16px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--libms-border-light);
-}
-@keyframes fadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.brand-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.35;
-  letter-spacing: 0.3px;
-  color: var(--libms-aside);
-}
-.brand-sub {
-  margin: 6px 0 0;
-  font-size: 13px;
-  color: var(--libms-text-regular);
-}
-/* 技术栈辅助行：12px 三级文字，无边框无底色 */
-.tech-line {
-  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--libms-border-light);
-  font-size: 12px;
-  color: var(--libms-text-secondary);
+  box-sizing: border-box;
+  width: 45%;
+  padding: var(--libms-space-2xl) clamp(24px, 4vw, 64px);
+  overflow: hidden;
+  color: var(--libms-text-inverse);
+  background-color: var(--el-color-primary);
+  /* 上层极淡斜纹（避免「一整块蓝」），下层 160° 同色系渐变 */
+  background-image:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 26px),
+    linear-gradient(160deg, var(--el-color-primary) 0%, var(--el-color-primary-dark-2) 100%);
 }
 
-.login-card {
-  width: 400px;
-  box-sizing: border-box;
-  padding: 26px 26px 20px;
-  border-radius: 12px;
-  background: var(--libms-bg-card);
-  border: 1px solid var(--libms-border);
-  box-shadow: var(--libms-shadow-pop);
-  animation: fadeUp 0.55s ease both;
+.brand-inner {
+  /* fit-content 让块宽收缩到文字实际宽度，配合 .brand-side 的 align-items:center
+     才是「文字居中」；若用 width:100% 则块居中而文字靠左，视觉重心会偏左 */
+  width: fit-content;
+  max-width: 380px;
+  text-align: left;
 }
-/* 登录/注册切换标题：降为区块级，品牌才是页面主标题 */
-.login-title {
-  font-size: 16px;
+
+.brand-name {
+  font-size: 30px;
   font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.5px;
+}
+
+.brand-sub {
+  margin-top: var(--libms-space-sm);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.brand-desc {
+  margin: var(--libms-space-xl) 0 0;
+  font-size: 14px;
+  line-height: 1.7;
+  opacity: 0.8;
+}
+
+.brand-feats {
+  margin-top: var(--libms-space-lg);
+  font-size: 13px;
+  letter-spacing: 2px;
+  opacity: 0.8;
+}
+
+/* ===== 右：表单区 ===== */
+.form-side {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: var(--libms-space-2xl) var(--libms-space-xl);
+  /* 内容超出视口时（注册态 7 字段）可滚动，不会裁掉顶部 */
+  overflow-y: auto;
+}
+
+.form-wrap {
+  width: 100%;
+  max-width: 400px;
+  /* margin:auto 而非 align-items:center：内容矮时上下均分居中，
+     内容高时自动退化为从顶部开始，避免 flex 居中的裁顶问题 */
+  margin: auto;
+  animation: loginFormIn 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+
+.login-title {
+  margin: 0;
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1.2;
   color: var(--libms-text-primary);
 }
+
 .login-sub {
-  margin: 4px 0 16px;
-  font-size: 12px;
+  margin: var(--libms-space-sm) 0 0;
+  font-size: var(--libms-font-body);
+  line-height: 1.6;
   color: var(--libms-text-secondary);
 }
-.divider-text {
-  font-size: 12px;
-  color: var(--libms-text-secondary);
-  white-space: nowrap;
+
+.login-form {
+  margin-top: var(--libms-space-xl);
+}
+
+/* 主操作按钮：44px 高于输入框 40px，刻意加重主操作 */
+.btn-primary-full {
+  width: 100%;
+  height: 44px;
+  font-size: 15px;
+  letter-spacing: 2px;
+}
+
+.select-full {
+  width: 100%;
 }
 
 .mode-switch {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  margin: 10px 0 2px;
-  font-size: 13px;
-  color: var(--libms-text-regular);
+  gap: var(--libms-space-xs);
+  margin-top: var(--libms-space-lg);
+  font-size: var(--libms-font-body);
+  color: var(--libms-text-secondary);
 }
 
-.quick-list {
+/* ===== 演示账号：视觉降级，但保留键盘焦点环 ===== */
+.demo-area {
+  margin-top: var(--libms-space-xl);
+  padding-top: var(--libms-space-lg);
+  border-top: 1px dashed var(--libms-border-light);
+}
+
+.demo-label {
+  font-size: var(--libms-font-aux);
+  color: var(--libms-text-secondary);
+}
+
+.demo-btns {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: var(--libms-space-sm);
+  margin-top: var(--libms-space-md);
 }
-.quick-list .quick-btn {
-  width: 100%;
+
+.demo-btn {
+  flex: 1 1 0;
+  min-width: 100px;
   margin: 0;
-  height: 36px;
-  justify-content: flex-start;
-  padding: 0 13px;
-  border-color: var(--libms-border);
-  color: var(--libms-text-regular);
-  transition:
-    border-color 0.16s ease,
-    background 0.16s ease,
-    transform 0.16s ease;
+  font-size: var(--libms-font-secondary);
 }
-/* ElButton 会在 slot 外包一层 span，那层才是 flex 父级；不撑满则账号名无法右对齐 */
-.quick-list .quick-btn :deep(> span) {
+
+.tech-line {
   display: flex;
   align-items: center;
-  gap: 9px;
-  width: 100%;
-}
-.quick-list .quick-btn:hover {
-  border-color: var(--el-color-primary);
-  background: #f5f9ff;
-  transform: translateY(-1px);
-}
-.quick-ico {
+  justify-content: center;
+  gap: var(--libms-space-xs);
+  margin-top: var(--libms-space-2xl);
+  font-size: var(--libms-font-aux);
   color: var(--libms-text-secondary);
-}
-.quick-name {
-  font-size: 13px;
-  font-weight: 400;
-}
-.quick-acc {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--libms-text-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* ===== 窄屏 ===== */
-@media (max-width: 1100px) {
-  .bg-fade {
-    background: linear-gradient(
-      to top,
-      rgba(234, 242, 251, 0) 0%,
-      rgba(255, 255, 255, 0.8) 42%,
-      #ffffff 62%
-    );
+/* 表单入场：只播一次，不循环 */
+@keyframes loginFormIn {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
   }
-  .foreground {
-    align-items: center;
-    justify-content: flex-end;
-    padding: 0 5vw 5vh;
-  }
-  .login-card {
-    width: 100%;
-    max-width: 400px;
+  to {
+    opacity: 1;
+    transform: translateX(0);
   }
 }
-@media (max-width: 820px) {
-  .brand-title {
-    font-size: 19px;
+
+@media (prefers-reduced-motion: reduce) {
+  .form-wrap {
+    animation: none;
   }
-  .tech-line {
+}
+
+/* ===== ≤1100px：品牌区收成顶部横幅，表单单列 ===== */
+@media (max-width: 1100px) {
+  .login-page {
+    flex-direction: column;
+  }
+
+  .brand-side {
+    justify-content: flex-start;
+    width: 100%;
+    padding: var(--libms-space-xl);
+  }
+
+  .brand-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--libms-space-xs) var(--libms-space-sm);
+  }
+
+  .brand-name {
+    font-size: 22px;
+  }
+
+  .brand-sub {
+    margin-top: 0;
+    font-size: 15px;
+  }
+
+  /* 窄屏省略定位语与功能词，只留品牌名与系统名 */
+  .brand-desc,
+  .brand-feats {
     display: none;
+  }
+
+  .form-side {
+    padding: var(--libms-space-xl) var(--libms-space-lg) var(--libms-space-2xl);
+  }
+
+  .login-title {
+    font-size: 28px;
   }
 }
 </style>
