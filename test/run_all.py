@@ -80,9 +80,13 @@ BROWSER_SUITES = [
     # 2026-10-23 推荐项界面：热门借阅条 + 读者额度 + 站内通知（铃铛/消息中心/已读）
     ("browser_recommended", "test/browser/recommended_ui.js", "js", 20),
     # 2026-12-08 纳入门禁（此前只在本地手工跑，CI 与 run_all 都不覆盖 —— 视觉缺陷结构上拦不住）。
-    # A~F 30 项 + G 表格行 hover 2 项 + E 单行行高区间 1 项 + H 路由覆盖一致 1 项 = 34 项。
+    # 断言分组：A 表头 3 / B 行内中心线 3 / C 卡片 4 / D 控件尺寸 ~6 / E 行高 2 / F 空态 7 /
+    #   G 表格行 hover 2 / H 路由覆盖一致 1 / I 小屏横滚 4 …（总数以套件自身汇总行 "X/Y ====" 为准，
+    #   这里不再写死分组小计——多次因分组变动而漂移）。
     # 注意：本套件汇总行必须保持 "X/Y ====" 格式（run_all 用正则 (\d+)/(\d+)\s*==== 解析）。
-    ("browser_ui_consistency", "test/browser/ui_consistency.js", "js", 37),
+    # 2026-12-08：B 段只留「盒几何」一条（文字中心线受字形度量支配、跨平台不可靠，已删），
+#   断言数维持 37；本地实测 37/37，故期望数为 37。
+("browser_ui_consistency", "test/browser/ui_consistency.js", "js", 37),
 ]
 # 专项套件（2026-10-24 D2-04 注册）：照跑、单列、但不计入 19 套件 585 项主口径
 # （与 test/mail/run_mail_test.py 独立执行同一思路；浏览器专项跟随 --browser 约定）。

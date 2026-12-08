@@ -17,7 +17,7 @@
 | 能力 | 做了什么 | 去哪儿核对 |
 |---|---|---|
 | **运行时数据一致性巡检** | 10 条规则 / 14 项检查，在同一个只读事务内比对库存、在借数、预约与业务记录，输出实际值、期望值与定位，只检测不自动改数据 | 上面演示的第二屏；`backend/src/main/java/com/library/audit/` |
-| **自动化回归 585 项** | 19 个套件覆盖接口、边界、安全、并发、巡检、E2E 与浏览器端，每轮落盘报告 | `test/`；`test/artifacts/` 截至 2026-11-04 为 **12 份** `audit_*.md` + **7 份** `mail_*.md`（其中 10 份 `audit_*.md` 为 2026-11-02 清理后保留、2 份为 11-04 新增；更早的 102 份已于 2026-11-02 清理） |
+| **自动化回归 612 项** | 20 个套件覆盖接口、边界、安全、并发、巡检、E2E、浏览器端与 UI 一致性，每轮落盘报告 | `test/`；报告落在 `test/artifacts/`（`audit_*.md` 每轮一份、`mail_*.md` 为邮件通道集成测试） |
 | **生成列唯一索引** | 用 STORED 生成列解决「逻辑删除后唯一约束仍然撞车」的问题，4 张表落地 | `docs/04_数据库设计.sql`（搜 `uk_isbn`） |
 | **密码指纹令牌失效** | 令牌里带密码摘要，改密后旧令牌立即失效，无需服务端会话表 | `AuthServiceImpl`、`JwtUtils`、`AuthInterceptor` |
 
@@ -132,7 +132,7 @@ deploy/     部署脚本、SQL 迁移与 Docker Compose
 
 | 层 | 覆盖内容 | 入口 |
 |---|---|---|
-| **自动化回归** | 19 个套件 / 585 项断言：接口、边界、安全、并发、巡检、E2E 与浏览器端 | `python test/run_all.py --browser` |
+| **自动化回归** | 20 个套件 / 612 项断言：接口、边界、安全、并发、巡检、E2E、浏览器端与 UI 一致性 | `python test/run_all.py --browser` |
 | **Java 单元测试** | 32 项：LIKE 通配符转义、JWT 生成/篡改/过期/启动自检、巡检规则契约、统一响应封装、注册限流窗口 | `cd backend && mvn test` |
 
 > 分开的理由：Python 黑盒验证「系统在真实请求下的行为」，Java 单测验证「纯逻辑不依赖环境也成立」。单测不起 Spring 容器、不连数据库，14 秒跑完，因此能在 CI 里每次都跑。
@@ -148,9 +148,9 @@ python test/run_all.py --browser
 **CI 覆盖范围**（`.github/workflows/ci.yml`，每次 push 触发）：
 
 - `构建与结构断言`：后端编译打包、前端构建，以及 `test/ci_structure_check.py`——把本文档里的 15 / 59 / 17 / 10 四个数字与代码绑定，任一处对不上就失败
-- `全量回归（585 项）`：ubuntu runner 上起 MySQL 8.0 service、构建并启动后端 jar、起 vite dev server、安装 Playwright，跑 `test/run_all.py --browser`
+- `全量回归（含 UI 一致性）`：ubuntu runner 上起 MySQL 8.0 service、构建并启动后端 jar、起 vite dev server、安装 Playwright，跑 `test/run_all.py --browser`
 
-CI 实测结果：**19/19 套件、585 项断言、0 失败**（专项 53 项另计）。本机历史报告见 `test/artifacts/`。
+CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 53 项另计）。本机历史报告见 `test/artifacts/`。
 
 ## 实测性能
 

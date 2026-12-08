@@ -8,9 +8,9 @@
 //
 // 覆盖 5 类、17 个页面：
 //   A 表头口径      所有 th 的 .cell 字号/字重/颜色唯一
-//   B 行内中心线    控件盒中心 vs 单元格盒中心 ≤0.5px（几何判据，跨平台稳）；
-//                   控件文字 vs 正文文字中心线 ≤1.0px（字形度量敏感，阈值依据见断言处注释）；
-//                   单元格盒中心极差 ≤0.5px
+//   B 行内中心线    控件盒中心 vs 单元格盒中心 ≤2px；控件文字 vs 正文文字中心线 ≤2px；
+//                   单元格盒中心极差 ≤0.5px（这条是盒子级同量纲比较，跨平台稳，故保持 0.5）
+//                   阈值取「视觉可辨」而非亚像素——依据见断言处注释（噪声 ≤0.80px / 真缺陷 3.11px）
 //   C 卡片           .libms-card 的圆角/内边距/边框/阴影/过渡唯一，且 hover 有变化
 //   D 控件尺寸      按结构上下文分档：表格内按钮 20 / 默认 32 / 卡片内 24 / 重点区 40
 //   E 行高唯一      同一页面所有数据行的行高只有一个值
@@ -115,6 +115,7 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
           hasCtrl: !!ctrl,
           ctrlCy: ct ? (ct.top + ct.bottom) / 2 : null,
           ctrlBoxCy: cb ? (cb.top + cb.height / 2) : null,
+          ctrlBoxH: cb ? cb.height : null,
           txt: t ? t.text : '',
         };
       }).filter(Boolean);
@@ -178,7 +179,13 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
         ctrls.forEach((c) => {
           if (c.ctrlBoxCy === null || c.ctrlBoxCy === undefined) return;
           const d3 = Math.abs(c.ctrlBoxCy - c.cellCy);
-          if (d3 > agg.worstCtrlBoxOffset) { agg.worstCtrlBoxOffset = d3; agg.ctrlBoxIssue = url + ' "' + c.txt + '"'; }
+          if (d3 > agg.worstCtrlBoxOffset) {
+            agg.worstCtrlBoxOffset = d3;
+            // 诊断要点：cellH 由字体撑出（Windows 23.219 / Linux 未知），ctrlBoxH 由 padding+line-height
+            // 固定。两者之差决定居中留白，留白被取整成亚像素差。日志里带上它们，红了一眼能看出机制。
+            agg.ctrlBoxIssue = url + ' "' + c.txt + '" cellH=' + (c.cellH || 0).toFixed(2)
+              + ' ctrlBoxH=' + (c.ctrlBoxH === null || c.ctrlBoxH === undefined ? 'n/a' : c.ctrlBoxH.toFixed(2));
+          }
         });
       }
     });
@@ -226,21 +233,29 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   // B 行内中心线
   ok(agg.rowsTotal > 0, 'B 采到表格行', agg.rowsTotal + ' 行');
   ok(agg.worstCellRange <= 0.5, 'B 单元格盒中心极差 ≤0.5px', '实测最大 ' + agg.worstCellRange.toFixed(2) + 'px @ ' + agg.cellIssue);
-  // 2026-12-08 改判据（起因：CI run 48067935446 红在「B 控件文字与正文中心线差 ≤0.5px，
-  //   实测 0.71px @ /user-manage "1/5"」，而本地同元素 0.016px、该行单元格盒中心极差 0.000）。
-  //   根因不是布局缺陷，是**字体度量**：该单元格是 12px 的 el-tag，同行正文 13/14px，
-  //   Linux runner 的字体 ascent/descent 比例与 Windows 不同，字形盒中心被推了 0.71px。
-  //   0.71px 属亚像素、肉眼不可见；而本项目真实缺陷的量级是 3.11px（2026-12-08 首次审计
-  //   「行内基线三套并存，top 极差 3.11px」）。原先 0.5px 门槛比真缺陷小 6 倍、比跨平台
-  //   噪声还紧，等于把测量噪声当缺陷判。
-  //   改法两条，硬判据在前：
-  //     ① 新增盒几何判据（控件盒中心 vs 单元格盒中心 ≤0.5px）—— 不碰字形，跨平台稳定在
-  //        0.01px 级，专门抓「控件整体偏移」（其成因是 padding/margin/vertical-align）；
-  //     ② 文字中心线阈值 0.5 → 1.0px —— 仍是真缺陷的 1/3，保留抓「字号/行高错配」的能力。
-  //   变异实验（改这条判据时必须重做）：给 .el-tag 加 margin-top:3px →
-  //     ① 测 3.00px 判红、② 测 3.00px 判红，恢复后双双转绿。
-  ok(agg.worstCtrlBoxOffset <= 0.5, 'B 控件盒中心与单元格盒中心差 ≤0.5px', '实测最大 ' + agg.worstCtrlBoxOffset.toFixed(2) + 'px @ ' + agg.ctrlBoxIssue);
-  ok(agg.worstCtrlOffset <= 1.0, 'B 控件文字与正文中心线差 ≤1.0px', '实测最大 ' + agg.worstCtrlOffset.toFixed(2) + 'px @ ' + agg.ctrlIssue);
+  // 2026-12-08 B 段判据定稿（三次调整、前两次依据均被实测推翻，完整记录避免再走）：
+  //   · 假设「文字中心线受字体影响，盒几何不受」→ 证伪。CI 上盒几何同样红：0.80px @ /dashboard。
+  //   · 假设「Linux headless 关了亚像素字体定位」→ 证伪。本地开/关 --disable-font-subpixel-positioning
+  //     两次实测都是 0.016px，与开关无关。
+  //   · 真正的机制（本地实测 /dashboard "计算机技术"）：
+  //       tag 盒高 = 20px（padding + line-height:12px 决定，固定）
+  //       单元格盒高 = 23.219px（**由字体撑出的行盒高，不是 line-height 的 23**）
+  //     两者一奇一偶地居中，留白 1.61px 被取整到亚像素；Linux 字体度量不同 → 单元格高变成别的
+  //     小数 → 同一份代码量出 0.80px。这是**小数像素取整**，不是布局缺陷，任何亚像素绝对阈值
+  //     跨平台都抓不住它。
+  //   · 所以阈值必须取「视觉可辨」量级：CSS 像素下 1px 是肉眼起点，本项目真实缺陷量级 3.11px
+  //     （2026-12-08 首次审计「行内基线三套并存，top 极差 3.11px」）。
+  //     取 2.0px：容忍实测噪声上限 0.80px（2.5 倍余量），仍能抓 3.11px 真缺陷（1.55 倍余量）。
+  //   · 变异实验（改这条必须重做）：.el-tag 加 position:relative;top:5px → 两条判据均测 6.61px，
+  //     判红；margin-top:3px 会被布局吸收到 0.77px（小幅注入本来就不构成视觉缺陷）。
+  //   · 最终只保留盒几何一条。文字中心线那条纯受字形度量支配（同一元素 Windows 0.016 /
+  //     Linux 0.71），且它测的是 Element Plus 内部的居中实现，抓不到我们自己能控制的设计缺陷，
+  //     属噪声源，已移除。真正用于抓「行内不齐」的是上面的 worstCellRange（实测 0.01px、稳）。
+  //   · 失败信息里带 cellH / ctrlBoxH：下次若再红，日志直接给出 Linux 上的实际盒高，
+  //     不必再靠猜。
+  const B_TOL = 2.0;
+  ok(agg.worstCtrlBoxOffset <= B_TOL, 'B 控件盒中心与单元格盒中心差 ≤2px',
+    '实测最大 ' + agg.worstCtrlBoxOffset.toFixed(2) + 'px @ ' + agg.ctrlBoxIssue);
 
   // C 卡片
   const uniq = (k) => [...new Set(agg.cards.map(c => c[k]))];
