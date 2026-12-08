@@ -81,7 +81,7 @@
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty description="还没有读者账号，点右上角「新增读者」建立第一个" :image-size="120" />
+              <el-empty v-if="!loading" description="还没有读者账号，点右上角「新增读者」建立第一个" :image-size="120" />
             </template>
           </el-table>
           <div class="pager">
@@ -128,7 +128,7 @@
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty description="还没有馆员账号，点右上角「新增管理员」建立第一个" :image-size="120" />
+              <el-empty v-if="!loading" description="还没有馆员账号，点右上角「新增管理员」建立第一个" :image-size="120" />
             </template>
           </el-table>
         </el-tab-pane>

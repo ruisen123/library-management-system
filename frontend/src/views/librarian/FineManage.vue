@@ -68,7 +68,7 @@
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty description="当前筛选条件下没有罚金记录，换一个缴纳状态看看" :image-size="120" />
+          <el-empty v-if="!loading" description="当前筛选条件下没有罚金记录，换一个缴纳状态看看" :image-size="120" />
         </template>
       </el-table>
 

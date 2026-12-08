@@ -39,7 +39,7 @@
         />
         <el-table-column prop="ip" label="来源IP" width="130" class-name="cell-secondary" />
         <template #empty>
-          <el-empty description="还没有操作记录，系统产生写操作后会自动留痕" :image-size="120" />
+          <el-empty v-if="!loading" description="还没有操作记录，系统产生写操作后会自动留痕" :image-size="120" />
         </template>
       </el-table>
 

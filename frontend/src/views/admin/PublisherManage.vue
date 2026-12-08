@@ -27,7 +27,7 @@
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty description="还没有出版社，点右上角「新增出版社」建立第一个" :image-size="120" />
+          <el-empty v-if="!loading" description="还没有出版社，点右上角「新增出版社」建立第一个" :image-size="120" />
         </template>
       </el-table>
     </div>
