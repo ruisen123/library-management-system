@@ -159,6 +159,7 @@
             </el-table-column>
             <template #empty>
               <el-empty
+                v-if="!loading"
                 description="当前没有待处理的预约，读者借光图书时会自动排队"
                 :image-size="120"
               />

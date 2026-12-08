@@ -108,6 +108,7 @@
         </el-table-column>
         <template #empty>
           <el-empty
+            v-if="!loading"
             description="没有符合条件的图书，换个关键词或取消「仅看有库存」试试"
             :image-size="120"
           />

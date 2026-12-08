@@ -102,6 +102,37 @@ reg_user = "reg" + suffix
 reg_phone = "139" + suffix + "01"
 created_users = []
 
+# ============ [0] 注册限流额度前置探测（2026-12-08 补）============
+# 来历：本套件 [1]~[4] 段会消耗 4+ 次注册额度并刻意触发限流（[4] 段就是验限流）。
+#   后端 RegistrationRateLimiter 按 IP 5 次/60 分钟、计数在进程内存（见
+#   backend/.../utils/RegistrationRateLimiter.java:25-32）。
+#   若本轮之前已消耗过额度（如刚跑完一次全量、或手动验证过注册），首个注册就会被拒，
+#   随后 10 条依赖该注册用户的断言全部派生变红——排查时极易误判成代码缺陷。
+#   实测 2026-12-08：全量跑到本套件时整段 FAIL，重启后端后单跑 19/19 PASS。
+# 处置：先探测一次额度；已耗尽则明确报「环境因素」并以退出码 2 结束，
+#   不用 10 条假红掩盖真因。退出码 2 与「断言失败(1)」区分开，run_all 会显示在备注里。
+print("\n[0] 注册限流额度前置探测")
+_probe_user = "probe" + suffix
+_c, _pb = req("POST", "/auth/register", body={
+    "username": _probe_user, "password": "abc12345", "realName": "额度探测",
+    "phone": "138" + suffix + "99", "gender": 1
+})
+_probe_msg = str(_pb.get("msg", ""))
+if _pb.get("code") != 200 and "频繁" in _probe_msg:
+    print("  [ENV-BLOCKED] 注册限流额度已耗尽（%s）" % _probe_msg[:50])
+    print("  本套件无法在当前后端进程上运行——限流计数在进程内存，需重启后端清空。")
+    print("  复验方法：重启后端后执行 python test/run_all.py --suite extension_test")
+    print("  （本轮不计任何断言失败；这是环境因素，不是代码缺陷）")
+    sys.exit(2)
+# 探测成功则该账号真实存在，必须纳入清理，避免留下脏数据
+if _pb.get("code") == 200:
+    _pid = ((_pb.get("data") or {}).get("user") or {}).get("id")
+    if _pid:
+        created_users.append(_pid)
+    print("  [OK] 注册额度可用（探测账号 %s 已建，纳入清理列表）" % _probe_user)
+else:
+    print("  [WARN] 探测注册未成功但非限流原因：%s" % _probe_msg[:60])
+
 # ============ [1] 自助注册成功路径 ============
 print("\n[1] 自助注册（成功路径）")
 _c, b = req("POST", "/auth/register", body={
@@ -216,7 +247,10 @@ check("4.1 同 IP 超过窗口阈值后被限流", b.get("code") == 500 and "频
 print("\n[5] 清理临时账号")
 for uid in [u for u in created_users if u]:
     req("DELETE", f"/users/{uid}", token=at)
-left = db_one(f"SELECT COUNT(*) FROM sys_user WHERE deleted=0 AND username LIKE 'reg%{suffix}%';")
+# 2026-12-08：清理判据必须覆盖 [0] 段探测账号（probe<suffix>），
+#   原写法只匹配 reg%<suffix>%，探测账号会残留成脏数据。
+left = db_one("SELECT COUNT(*) FROM sys_user WHERE deleted=0 AND ("
+              "username LIKE 'reg%{s}%' OR username LIKE 'probe{s}%');".format(s=suffix))
 check("5.1 临时注册账号已删除（逻辑删除后不再可见）", left == "0", f"left={left}")
 
 print("\n" + "=" * 72)

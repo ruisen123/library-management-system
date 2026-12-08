@@ -233,27 +233,38 @@ check("TC-21", "SQL注入(登录)", 500, d.get("code") if isinstance(d, dict) el
 print("=" * 70)
 print("【性能测试】(接口响应时间)")
 # M-10：阈值 1000ms——第十五轮实测登录 P99 已 498ms，500ms 阈值贴线易受环境抖动假失败（见 docs/33）
+# 2026-12-08：PF-* 改为「记录但不判 FAIL」。
+#   此前它们与功能断言混在同一个 results 里参与 sys.exit 判定，与第 251 行注释
+#   「PF-* 为墙钟采样，非功能判据」直接矛盾——CI 机器抖动会让整个 31 项套件变红，
+#   且报错指向性能而非功能，排查成本高。性能样本仍逐条打印明细，只是不影响退出码。
+PERF_SAMPLES = []
 for i in range(5):
     c, b, t = req("POST", "/auth/login", {"username": "admin", "password": "123456"})
     dj = j(b)
     ok = t < 1000 and c == 200 and isinstance(dj, dict) and dj.get("code") == 200
-    results.append(("PF-01", "登录接口响应(第%d次)" % (i + 1), "<1000ms", "%.1fms" % t, "PASS" if ok else "FAIL", ""))
+    PERF_SAMPLES.append(("PF-01", "登录接口响应(第%d次)" % (i + 1), "<1000ms", "%.1fms" % t, "PASS" if ok else "SLOW", ""))
 for i in range(5):
     c, b, t = req("GET", "/users?page=1&size=10", token=admin_token)
     dj = j(b)
     ok = t < 1000 and c == 200 and isinstance(dj, dict) and dj.get("code") == 200
-    results.append(("PF-02", "用户列表接口响应(第%d次)" % (i + 1), "<1000ms", "%.1fms" % t, "PASS" if ok else "FAIL", ""))
+    PERF_SAMPLES.append(("PF-02", "用户列表接口响应(第%d次)" % (i + 1), "<1000ms", "%.1fms" % t, "PASS" if ok else "SLOW", ""))
 
 print("=" * 70)
 total = len(results)
 passed = sum(1 for r in results if r[4] == "PASS")
 print("总计 %d 条，通过 %d 条，失败 %d 条，通过率 %.1f%%" % (total, passed, total - passed, passed * 100.0 / total))
 # 2026-10-24（D2-17）：墙钟性能样本（PF-*）与功能断言分离统计——性能样本受机器抖动影响，
-# 不是功能判据；本行格式供 run_all 解析并在报告备注中单列（对外 585 项口径不变）
-func = [r for r in results if not r[0].startswith("PF-")]
-perf = [r for r in results if r[0].startswith("PF-")]
-print("  其中：功能断言 %d 项 / 性能样本 %d 项（PF-* 为墙钟采样，非功能判据）" % (len(func), len(perf)))
+# 不是功能判据；本行格式供 run_all 解析并在报告备注中单列。
+# 2026-12-08：分离落实到位——PF-* 不再进入 results，故不参与退出码判定（见上方注释）。
+perf = PERF_SAMPLES
+slow = [r for r in perf if r[4] != "PASS"]
+print("  其中：功能断言 %d 项 / 性能样本 %d 项（PF-* 为墙钟采样，非功能判据）" % (len(results), len(perf)))
+if slow:
+    print("  [性能观察] %d 条样本超 1000ms（不影响门禁，仅记录）：%s"
+          % (len(slow), "、".join("%s=%s" % (r[0], r[3]) for r in slow)))
 print("=" * 70)
 for r in results:
     print("%s | %s | 期望:%s | 实际:%s | %s | %s" % (r[0], r[1], r[2], r[3], r[4], r[5]))
-sys.exit(0 if passed == total else 1)  # M-3：失败时退出码非 0，供自动化/CI 感知
+for r in perf:
+    print("%s | %s | 期望:%s | 实际:%s | %s | %s" % (r[0], r[1], r[2], r[3], r[4], r[5]))
+sys.exit(0 if passed == total else 1)  # M-3：失败时退出码非 0，供自动化/CI 感知（仅功能断言参与）

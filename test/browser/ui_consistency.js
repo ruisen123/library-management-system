@@ -422,6 +422,77 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
           + '（检查 index.css 的 transition:none 是否被覆盖）');
   }
 
+  // ===== I 小屏横滚可达性（2026-12-08 补）=====
+  // 来历：index.css §12 记录过 P1——1366×768 下图书管理 12 列被硬裁、既无滚动条也滚不动。
+  //   修复后至今零断言保护：改回 overflow:hidden 不会有任何测试变红。
+  //
+  // 判据必须绑「用户能否用鼠标滚」，不能绑「scrollLeft 能否赋值」：
+  //   实测 overflow-x:hidden 的元素 scrollLeft 赋值照样生效（0→220），因为 hidden 只禁用户滚动、
+  //   不禁编程滚动。2026-12-08 首版断言就栽在这里——变异后仍 PASS，是假绿。
+  //   故用真实滚轮事件驱动，再用 scrollLeft 的增量判定。
+  //
+  // 不用「滚动条是否占空间」：headless Chromium 是 overlay 滚动条（offsetH==clientH），
+  //   真实浏览器占 10px。拿它当判据会把 headless 特性误判成缺陷——同一天踩过。
+  console.log('\n  I 小屏横滚采集 ...');
+  {
+    await login('admin');
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const scrollPages = ['/book-manage', '/user-manage', '/fine-manage'];
+    for (const u of scrollPages) {
+      await page.goto(BASE + u, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(1700);
+      const pre = await page.evaluate(() => {
+        const t = document.querySelector('.el-table');
+        if (!t) return { err: 'no table' };
+        const wrap = t.querySelector('.el-scrollbar__wrap');
+        const ths = [...t.querySelectorAll('.el-table__header th')];
+        if (!wrap || !ths.length) return { err: 'no wrap/th' };
+        const box = wrap.getBoundingClientRect();
+        return {
+          needsScroll: t.className.includes('el-table--scrollable-x'),
+          cols: ths.length,
+          scrollW: wrap.scrollWidth, clientW: wrap.clientWidth,
+          maxScroll: wrap.scrollWidth - wrap.clientWidth,
+          overflowX: getComputedStyle(wrap).overflowX,
+          cx: Math.round(box.left + box.width / 2), cy: Math.round(box.top + box.height / 2),
+          lastText: (ths[ths.length - 1].textContent || '').trim(),
+        };
+      });
+      if (pre.err) { ok(false, 'I 横滚可达 @' + u, pre.err); continue; }
+      if (!pre.needsScroll) {
+        ok(true, 'I ' + u + ' 不需横滚（' + pre.cols + ' 列 / 内容 ' + pre.scrollW + ' ≤ 容器 ' + pre.clientW + '）');
+        continue;
+      }
+      // 真实滚轮：鼠标移到表格上，横向滚到底
+      await page.mouse.move(pre.cx, pre.cy);
+      for (let i = 0; i < 12; i++) {
+        await page.mouse.wheel(pre.maxScroll, 0);
+        await page.waitForTimeout(40);
+      }
+      await page.waitForTimeout(500);
+      const post = await page.evaluate(async () => {
+        const wrap = document.querySelector('.el-scrollbar__wrap');
+        const ths = [...document.querySelectorAll('.el-table__header th')];
+        // 等 EP 的 JS 同步表头：赋值/滚动后立刻读会拿到同步前的位置（实测 1546 vs 同步后 1326）
+        await new Promise((r2) => requestAnimationFrame(() => requestAnimationFrame(r2)));
+        const wrapBox = wrap.getBoundingClientRect();
+        const lastBox = ths[ths.length - 1].getBoundingClientRect();
+        return {
+          scrolled: Math.round(wrap.scrollLeft),
+          lastRight: Math.round(lastBox.right), wrapRight: Math.round(wrapBox.right),
+          reachable: lastBox.right <= wrapBox.right + 2,
+        };
+      });
+      ok(post.scrolled > 0 && post.reachable,
+        'I 横滚可达 @' + u + '（真实滚轮驱动）',
+        'overflowX=' + pre.overflowX + ' 滚轮滚到 ' + post.scrolled + '/' + pre.maxScroll
+          + '，末列「' + pre.lastText + '」右缘 ' + post.lastRight + ' vs 容器 ' + post.wrapRight
+          + (post.reachable ? '' : ' ← 滚轮滚不动，检查 index.css §12 的 overflow-x:auto 是否被覆盖'));
+      await page.evaluate(() => { document.querySelector('.el-scrollbar__wrap').scrollLeft = 0; });
+    }
+    await page.setViewportSize({ width: 1600, height: 1029 });
+  }
+
   // ---- 汇总 ----
   const passed = results.filter(r => r.pass).length;
   const failed = results.length - passed;
