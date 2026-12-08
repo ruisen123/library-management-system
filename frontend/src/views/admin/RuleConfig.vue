@@ -47,14 +47,10 @@
           >
         </el-table-column>
       </el-table>
-      <!-- 这段是实现细节，只说给管理/评审听；读者端不需要，隐藏 -->
-      <p v-if="isAdmin" class="rule-tip">
-        设计说明：系统级默认值固化在后端常量 <code>FineConstant</code>（新读者默认可借 5 册 /
-        借期 30 天 / 续借 1 次延长 30 天 / 罚金 0.5 元/天），借阅额度与欠费上限按读者档案覆盖；
-        借书接口在事务内以「条件更新扣减库存」保证并发下不超借，罚金在 SQL 层以 DATEDIFF 计算。
-        规则常量化可避免被误改从而破坏借阅数据一致性，故本页为只读展示（对应 docs/05 4.1 该功能
-        ☆ 级别，扩展可裁剪）。
-      </p>
+      <!-- 2026-12-08 作者裁定：删掉「设计说明」整段。
+           原文是讲给评审听的实现细节（FineConstant / 事务内条件更新 / DATEDIFF / docs/05 4.1 ☆ 级别），
+           界面上给使用者看这些是纯冗余，也是 demo 感的来源。
+           真正需要使用者知道的那句保留在副标题：本页只读、读者级额度以个人档案为准。 -->
     </div>
   </div>
 </template>
@@ -110,11 +106,6 @@ onMounted(async () => {
 .rule-value {
   font-weight: 600;
   color: var(--el-color-primary);
-}
-.rule-tip {
-  margin-top: 16px;
-  font-size: 12px;
-  color: var(--libms-text-secondary);
 }
 .rule-lead {
   margin: calc(-1 * var(--libms-space-xs)) 0 var(--libms-space-md);
