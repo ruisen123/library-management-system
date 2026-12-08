@@ -1069,12 +1069,17 @@ onBeforeUnmount(() => {
 .borrow-main {
   flex: 1 1 65%;
   min-width: 0;
+  /* 2026-12-08：两栏底部齐平。左列改成 flex 纵向，最后一张步骤卡吃掉剩余高度——
+     这样「选好读者后右侧内容变高」的情况也能对齐（否则左侧会留一段空白）。 */
+  display: flex;
+  flex-direction: column;
 }
 .borrow-main .step-block {
   margin-bottom: var(--libms-page-gap);
 }
 .borrow-main .step-block:last-child {
   margin-bottom: 0;
+  flex: 1 1 auto;
 }
 .reader-panel {
   flex: 0 0 35%;
@@ -1159,7 +1164,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 200px;
+  /* 2026-12-08：原 min-height 200px 会把读者卡的 max-content 顶到 319px，
+     高于左侧两卡的 292px，于是 .borrow-layout 的行高由右侧决定、两栏底部差 27px。
+     降到 120px 后右侧可压缩，行高改由左侧决定，底部自然齐平（实测 263+292=555 两侧一致）。*/
+  min-height: 120px;
   padding: 20px;
   border: 1px dashed var(--libms-border);
   border-radius: var(--libms-radius-card);
