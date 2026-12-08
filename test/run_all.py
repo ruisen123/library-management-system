@@ -403,12 +403,19 @@ def main():
     all_green = (n_ok == n_all) and (sp_ok == sp_all) and final_reset_ok
 
     print("\n" + "=" * 78)
-    print(f"审查汇总：{n_ok}/{n_all} 套件通过，断言合计 {total_pass} 项")
     # 2026-12-08：环境阻塞的套件必须显式列出，不能混在 PASS 里当绿。
     #   它「未执行断言」，与「断言全过」是两种不同状态——混在一起会让报告失真。
+    #   实测背景：extension_test 在注册限流耗尽时 exit 2，若汇总只写「20/20 通过」，
+    #   读报告的人会以为它的 19 项都验过了，实际一项没跑（593 = 612 - 19）。
     blocked = [r for r in records + special_records if r.get("blocked")]
+    n_verified = n_ok - len([r for r in records if r.get("blocked")])
     if blocked:
-        print(f"  ⚠ 其中 {len(blocked)} 个套件因环境阻塞未执行断言（不计失败，但也不算验证过）：")
+        print(f"审查汇总：{n_ok}/{n_all} 套件通过 —— 其中 {len(blocked)} 个环境阻塞未验证，"
+              f"实际完成断言验证 {n_verified}/{n_all} 个；断言合计 {total_pass} 项")
+    else:
+        print(f"审查汇总：{n_ok}/{n_all} 套件通过，断言合计 {total_pass} 项")
+    if blocked:
+        print(f"  ⚠ 环境阻塞（不计失败，但也不算验证过，需重启后端后单跑复验）：")
         for r in blocked:
             print(f"      · {r['name']}：{r['note']}")
     for r in records:
