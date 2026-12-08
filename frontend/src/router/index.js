@@ -129,8 +129,9 @@ export const layoutChildren = [
     path: 'notifications',
     name: 'NotificationCenter',
     component: () => import('@/views/reader/NotificationCenter.vue'),
-    // 入口在顶栏铃铛，不占侧边菜单；页面组件数计入总数（16 → 17）
-    meta: { title: '消息中心', roles: ['READER'], hidden: true }
+    // 2026-12-08 作者要求：消息中心要能在左侧菜单里看到（原来只挂在顶栏铃铛，
+    // 隐藏路由导致读者只能靠铃铛进，找不到入口）。顶栏铃铛保留，两处入口并存。
+    meta: { title: '消息中心', roles: ['READER'], icon: 'Bell' }
   },
   // —— 公共（三角色共用）——
   {

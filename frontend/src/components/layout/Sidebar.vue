@@ -65,7 +65,14 @@ const menus = computed(() => {
   // 读者：按"找书 → 我的书架 → 公告 → 借阅规则 → 个人中心"固定排序，
   // 贴合使用频率（进门先找书，通知与规则属查阅类，放后面）
   if (userStore.role === 'READER') {
-    const order = ['book-search', 'my-borrow', 'notice-manage', 'rule-config', 'profile']
+    const order = [
+      'book-search',
+      'my-borrow',
+      'notifications',
+      'notice-manage',
+      'rule-config',
+      'profile'
+    ]
     const map = new Map(list.map((m) => [m.path, m]))
     const sorted = order.map((p) => map.get(p)).filter(Boolean)
     // 兜底：数组里若新增了读者可见页，追加到个人中心之前，不丢项
@@ -106,14 +113,31 @@ const GROUP_OF_PATH = {
   'operation-log': '系统',
   profile: '系统',
   'book-search': '我的',
-  'my-borrow': '我的'
+  'my-borrow': '我的',
+  notifications: '我的'
+}
+
+/**
+ * 读者侧栏分组（2026-12-08 新增）。
+ * 上面的 GROUP_OF_PATH 是管理端语义：「公告」属业务、「借阅规则」属资料。
+ * 但读者端没有"业务"这个概念——实测读者看到「业务 / 公告」「资料 / 借阅规则」时不知所措，
+ * 分组名对读者不成立。读者只分两组：「我的」（自己会点开的）+「服务」（查阅类）。
+ */
+const READER_GROUP_OF_PATH = {
+  'book-search': '我的',
+  'my-borrow': '我的',
+  notifications: '我的',
+  'notice-manage': '服务',
+  'rule-config': '服务',
+  profile: '服务'
 }
 
 const groupedMenus = computed(() => {
   const groups = []
   const indexOf = {}
   for (const m of menus.value) {
-    const title = GROUP_OF_PATH[m.path] || '其他'
+    const table = userStore.role === 'READER' ? READER_GROUP_OF_PATH : GROUP_OF_PATH
+    const title = table[m.path] || '其他'
     if (!(title in indexOf)) {
       indexOf[title] = groups.length
       groups.push({ title, items: [] })
