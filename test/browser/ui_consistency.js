@@ -146,7 +146,7 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   const agg = {
     th: [], cards: [], ctrls: [], rowsTotal: 0,
     worstCellRange: 0, worstCtrlOffset: 0, cellIssue: '', ctrlIssue: '',
-    rowHeightIssues: [], pages: 0,
+    rowHeightIssues: [], rowHeightAll: [], pages: 0,
   };
   const merge = (d, url) => {
     agg.pages++;
@@ -169,6 +169,7 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
       }
     });
     if (d.rowHeights.length > 1) agg.rowHeightIssues.push(url + ' ' + JSON.stringify(d.rowHeights));
+    d.rowHeights.forEach(h => { if (!agg.rowHeightAll.includes(h)) agg.rowHeightAll.push(h); });
   };
 
   const walk = async (pages) => {
@@ -216,8 +217,17 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   // C 卡片
   const uniq = (k) => [...new Set(agg.cards.map(c => c[k]))];
   ok(agg.cards.length > 0, 'C 采到卡片', agg.cards.length + ' 个');
-  ok(uniq('radius').length === 1, 'C 卡片圆角唯一', JSON.stringify(uniq('radius')));
-  ok(uniq('pad').length === 1, 'C 卡片内边距唯一', JSON.stringify(uniq('pad')));
+  // 2026-12-08 加固：原来只判「唯一」，注入 border-radius:4px 后仍然 PASS（4px 也唯一）。
+  //   「唯一」只证明一致，不证明正确 —— 规范值必须同时钉死。
+  //   规范来源 docs/13 §3 卡片圆角 12px / 内边距 20px（四边等宽）。
+  const CARD_RADIUS = '12px';
+  const CARD_PADDING = '20px 20px';
+  ok(uniq('radius').length === 1 && uniq('radius')[0] === CARD_RADIUS,
+    'C 卡片圆角 = ' + CARD_RADIUS + '（且唯一）',
+    JSON.stringify(uniq('radius')) + (uniq('radius')[0] === CARD_RADIUS ? '' : ' ≠ 规范 ' + CARD_RADIUS));
+  ok(uniq('pad').length === 1 && uniq('pad')[0].replace(/\s+/g, ' ') === CARD_PADDING,
+    'C 卡片内边距 = ' + CARD_PADDING + '（且唯一）',
+    JSON.stringify(uniq('pad')) + (uniq('pad')[0].replace(/\s+/g, ' ') === CARD_PADDING ? '' : ' ≠ 规范 ' + CARD_PADDING));
   ok(uniq('border').length === 1 && uniq('border')[0] === '0px none', 'C 卡片全部无描边', JSON.stringify(uniq('border')));
   ok(uniq('shadow').length === 1, 'C 卡片静置阴影唯一', uniq('shadow').length + ' 种');
   ok(!agg.cards.some(c => c.radius === 'HOVER-BROKEN'), 'C 卡片 hover 均有阴影变化');
@@ -245,7 +255,19 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   });
 
   // E 行高
+  // 2026-12-08 加固：原来只判「一页内行高唯一」，注入 padding 把行高变成 62px 仍 PASS。
+  //   「唯一」不等于「合规」—— 规范区间 48~56（docs/13，对应单元格上下 12px 内边距）。
+  //   两条都要：唯一（同页一致）+ 区间（值正确）。
+  // 只约束「最小行高」：多行单元格（姓名+证号、借还页双行）天然更高，属合理。
+  //   单行行才是最小行高 → 它落在 48~56 就说明内边距正确；
+  //   若有人把 padding 调坏，最小行高也会跟着变，这条能抓到。
+  const ROW_MIN = 48, ROW_MAX = 56;
+  const minRow = agg.rowHeightAll.length ? Math.min(...agg.rowHeightAll) : null;
+  const maxRow = agg.rowHeightAll.length ? Math.max(...agg.rowHeightAll) : null;
   ok(agg.rowHeightIssues.length === 0, 'E 每页行高唯一', agg.rowHeightIssues.length ? agg.rowHeightIssues.join(' | ') : '');
+  ok(minRow !== null && minRow >= ROW_MIN && minRow <= ROW_MAX,
+    'E 单行行高（最小行高）在 ' + ROW_MIN + '~' + ROW_MAX + 'px',
+    minRow === null ? '未采集到行高，样本不足' : '最小 ' + minRow + 'px、最大 ' + maxRow + 'px（多行单元格更高属正常）；全部值 {' + agg.rowHeightAll.join(',') + '}');
 
   // ===== F 交互反馈（2026-12-08 第二轮体检补：这两条曾被全局规则压平/视觉不可读） =====
   console.log('\n  F 交互反馈采集 ...');
