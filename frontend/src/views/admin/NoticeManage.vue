@@ -56,6 +56,7 @@
         </el-table-column>
         <template #empty>
           <el-empty
+            v-if="!loading"
             :description="
               canPublish
                 ? '还没有公告，点右上角「发布公告」写第一条'

@@ -61,7 +61,7 @@
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty description="当前没有在借图书，去书库看看有什么想读的" :image-size="120">
+              <el-empty v-if="!loading" description="当前没有在借图书，去书库看看有什么想读的" :image-size="120">
                 <el-button type="primary" @click="goSearch">去找书</el-button>
               </el-empty>
             </template>
@@ -134,6 +134,7 @@
             </el-table-column>
             <template #empty>
               <el-empty
+                v-if="!loading"
                 description="当前没有预约，图书被借光时可以预约排队，到书后会通知你"
                 :image-size="120"
               />
@@ -191,6 +192,7 @@
             </el-table-column>
             <template #empty>
               <el-empty
+                v-if="!loading"
                 description="还没有归还记录，读完归还后会出现在这里"
                 :image-size="120"
               />
@@ -262,7 +264,7 @@
               <template #default="{ row }">{{ row.paidTime || '—' }}</template>
             </el-table-column>
             <template #empty>
-              <el-empty description="没有罚金记录，保持下去" :image-size="120" />
+              <el-empty v-if="!loading" description="没有罚金记录，保持下去" :image-size="120" />
             </template>
           </el-table>
           <div v-if="fineTotal > 10" class="pager">
