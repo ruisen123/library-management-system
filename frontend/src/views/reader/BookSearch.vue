@@ -1,7 +1,7 @@
 <template>
   <!-- 图书检索：读者找书。输入即搜 + 卡片墙（封面优先），点卡片进详情 -->
   <div v-loading="loading" class="booksearch-page">
-    <PageHeader title="找书" subtitle="按书名、作者或 ISBN 检索馆藏，点卡片查看详情并发起预约" />
+    <PageHeader title="找书" />
 
     <!-- 读者个人摘要：进门先知道自己欠什么、几本快到期 -->
     <div class="reader-hero">

@@ -1,7 +1,7 @@
 <template>
   <!-- 出版社管理：出版社列表 + 新增 / 编辑 / 删除 -->
   <div v-loading="loading" class="libms-page">
-    <PageHeader title="出版社管理" subtitle="维护出版社档案，新增图书时从这里选择出版社">
+    <PageHeader title="出版社管理">
       <template #extra>
         <el-button type="primary" @click="openDialog(null)">
           <el-icon><Plus /></el-icon>&nbsp;新增出版社

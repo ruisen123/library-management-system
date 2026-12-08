@@ -3,7 +3,7 @@
   <div v-loading="loading" class="libms-page">
     <PageHeader
       title="我的借阅"
-      subtitle="在借可续借、预约可取消；罚金由馆员收款后标记已缴，缴纳后自动解除借阅限制"
+      subtitle="罚金由馆员收款后标记已缴，缴纳后自动解除借阅限制"
     />
 
     <div class="page-card libms-card">

@@ -1,7 +1,7 @@
 <template>
   <!-- 借还办理：馆员日常主战场 —— 大输入框扫码/输入 → 选中 → 确认，一屏内完成 -->
   <div class="borrow-page">
-    <PageHeader title="借还办理" subtitle="扫码或输入读者证、图书编号，一屏内完成借出与归还">
+    <PageHeader title="借还办理">
       <template #extra>
         <el-button link type="primary" data-testid="borrow-refresh" @click="loadToday"
           >刷新数据</el-button

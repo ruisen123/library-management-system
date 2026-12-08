@@ -3,7 +3,7 @@
   <div class="libms-page" data-testid="notification-page">
     <PageHeader
       title="消息中心"
-      subtitle="预约到书、借阅到期、逾期与证件到期等提醒都会出现在这里；点任意一条查看全文"
+
     >
       <template #extra>
         <span class="notify-unread">未读 {{ unreadCount }}</span>

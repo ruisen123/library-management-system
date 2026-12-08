@@ -3,7 +3,7 @@
   <div v-loading="loading" class="libms-page">
     <PageHeader
       title="图书档案管理"
-      subtitle="维护馆藏图书的书目、库存与封面；支持按模板批量导入与报表导出"
+
     />
 
     <div class="page-card libms-card">

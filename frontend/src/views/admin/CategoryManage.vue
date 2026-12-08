@@ -1,7 +1,7 @@
 <template>
   <!-- 分类管理：分类列表 + 新增 / 编辑 / 删除 -->
   <div v-loading="loading" class="libms-page">
-    <PageHeader title="分类管理" subtitle="维护图书分类，分类会出现在找书的筛选条件与书卡标签上">
+    <PageHeader title="分类管理">
       <template #extra>
         <el-button type="primary" @click="openDialog(null)">
           <el-icon><Plus /></el-icon>&nbsp;新增分类

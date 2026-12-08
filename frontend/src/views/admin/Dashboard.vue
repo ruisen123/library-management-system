@@ -2,7 +2,7 @@
   <!-- 数据总览：页头 + 统计卡片 + 借阅趋势/分类占比 + 数据健康诊断 + 热度榜（2026-12-07 P3 重排） -->
   <div v-loading="loading" class="dashboard-page">
     <!-- 页头：标题 + 副标题 + 右侧操作（报表导出与巡检从页尾上移到此处） -->
-    <PageHeader title="数据总览" subtitle="馆藏、借阅与数据健康的实时概览">
+    <PageHeader title="数据总览">
       <template #extra>
         <!-- 2026-12-07 P3 重排：报表导出与巡检从页尾卡片上移到页头右侧。
              注意：element-plus 的 el-date-picker 不透传 data-testid 到根元素（实测挂上后

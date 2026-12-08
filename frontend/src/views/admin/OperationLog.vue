@@ -1,7 +1,7 @@
 <template>
   <!-- 操作日志：关键词筛选 + 分页列表（只读） -->
   <div v-loading="loading" class="libms-page">
-    <PageHeader title="操作日志" subtitle="系统内所有关键操作留痕，可按操作人或详情关键词追溯" />
+    <PageHeader title="操作日志" />
 
     <div class="page-card libms-card">
       <div class="toolbar">
