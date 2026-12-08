@@ -3,7 +3,7 @@
   <div v-loading="loading" class="libms-page">
     <PageHeader
       title="借阅记录查询"
-      subtitle="按读者、书名与日期筛选历史借阅；预约队列可查看排队位置并回收过期预约"
+      subtitle="预约队列可查看排队位置并回收过期预约"
     />
 
     <div class="page-card libms-card">
