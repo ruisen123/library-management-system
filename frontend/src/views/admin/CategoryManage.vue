@@ -27,7 +27,7 @@
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty description="还没有分类，点右上角「新增分类」建立第一个" :image-size="120" />
+          <el-empty v-if="!loading" description="还没有分类，点右上角「新增分类」建立第一个" :image-size="120" />
         </template>
       </el-table>
     </div>

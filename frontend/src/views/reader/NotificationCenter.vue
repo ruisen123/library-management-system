@@ -159,9 +159,19 @@ onMounted(load)
 /* 阅读宽度上限：消息正文超宽屏一行过长难以扫读（窄屏不足此宽时自动回落） */
 .notify-wrap {
   max-width: 960px;
+  /* 2026-12-08：原来只写 max-width 没有 margin:0 auto，容器在卡片里左对齐，
+     空态图标因此偏左（实测卡片中心 x=614、图标中心 x=580，差 34px）。 */
+  margin: 0 auto;
 }
 .notify-list {
   min-height: 220px;
+}
+/* 上下居中补偿：tabs 头在空态上方占 74px、卡片底部 padding 只有 20px，
+   两者差 54px 会让空态中心比卡片中心低 27px（实测 344 vs 317）。
+   给空态上内边距减半、下内边距补足，把内容抬回卡片中心。 */
+.notify-list .el-empty {
+  padding-top: 40px;
+  padding-bottom: 94px;
 }
 .notify-item {
   display: flex;
