@@ -1,10 +1,10 @@
 <template>
   <!-- 借阅规则说明：规则参数由后端常量统一定义（FineConstant），此处为接口只读展示 -->
   <div v-loading="loading" class="libms-page">
-    <PageHeader
-      title="借阅规则"
-      subtitle="系统默认的借阅参数与借书前置校验项，均为只读展示；读者级额度以个人档案为准"
-    />
+    <!-- 2026-12-08：删掉 PageHeader 的 subtitle——它和下方 .rule-lead 说的是同一件事
+         （只读 + 读者级以档案为准），同一屏出现两遍。保留 .rule-lead，它多说了
+         「实际能否借阅以服务端校验结果为准」。 -->
+    <PageHeader title="借阅规则" />
 
     <div class="page-card libms-card">
       <div class="card-title">核心借阅规则</div>
