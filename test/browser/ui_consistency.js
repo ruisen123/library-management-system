@@ -298,10 +298,83 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   ok(noNotAllowed.length === 0, 'F2 禁用按钮 cursor = not-allowed',
     noNotAllowed.length ? noNotAllowed.map(x => x.page + ' "' + x.txt + '" cursor=' + x.cursor).join(' / ') : '全部正确');
 
+
+  // ===== G 表格行 hover：同一帧最多 1 行带色（2026-12-08 补）=====
+  // 来历：Element Plus 在「0 < 行数 < 100」时自动加 el-table--enable-row-transition
+  //   (element-plus/es/components/table/src/table.vue...mjs:208)，该类给每个 td 挂
+  //   transition: background-color 0.25s ease 1ms (theme-chalk/src/table.scss:659-663)。
+  //   鼠标纵向扫一列时，离开的行要 0.25s 才淡完，扫得快就出现同一帧 2~3 行同时带蓝
+  //   ——作者截图里「两行都蓝」即此。
+  // 判据必须用区间：淡出中间态是 rgba(235,243,251,0.227)，若写成 === 'rgb(235,243,251)'
+  //   精确匹配会全部漏掉。2026-12-08 排查 5 轮落空就是这个原因，别再改回去。
+  // 采样必须逐帧：单次 evaluate 取的是稳态快照，测不到过渡过程。
+  const parseBg = (s) => {
+    const m = s.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/);
+    return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+  };
+  // 页面选择依据「种子态行数稳定」：book 6 条、borrow_record 8 条。
+  // operation-log 种子只有 3 条（跑过回归才会变 10 行），不能拿来当稳定样本。
+  for (const u of ['/borrow-record', '/book-manage']) {
+    await page.goto(BASE + u, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(1600);
+    const rowCount = await page.locator('.el-table__body tbody tr').count();
+    if (rowCount < 5) {
+      // 样本不足会假绿（行少扫不出过渡），必须显式判失败而不是跳过
+      ok(false, 'G 行 hover 采样行数 ≥5 @' + u, '实测仅 ' + rowCount + ' 行，样本不足');
+      continue;
+    }
+    await page.evaluate(() => {
+      window.__hoverSamples = [];
+      const rows = [...document.querySelectorAll('.el-table__body tbody tr')];
+      const parse = (s) => {
+        const m = s.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/);
+        return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+      };
+      const tick = () => {
+        window.__hoverSamples.push(rows.map((tr) => {
+          const c = parse(getComputedStyle(tr.querySelector('td')).backgroundColor);
+          if (!c || c.a < 0.02) return null;   // 全透明 = 中性底
+          if (c.b - c.r < 6) return null;      // 不偏蓝 = 白底或斑马灰
+          return +c.a.toFixed(2);
+        }));
+        if (window.__hoverSamples.length < 400) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const bb0 = await page.locator('.el-table__body tbody tr').nth(0).boundingBox();
+    const bbN = await page.locator('.el-table__body tbody tr').nth(rowCount - 1).boundingBox();
+    const x = bb0.x + 300;
+    const y0 = bb0.y + bb0.height / 2;
+    const yN = bbN.y + bbN.height / 2;
+    await page.mouse.move(x, y0);
+    await page.waitForTimeout(30);
+    // 24 步 × 14ms ≈ 60Hz 真实鼠标；steps 一次性插值会跳行、压低复现率，不要换回去
+    for (let i = 1; i <= 24; i++) {
+      await page.mouse.move(x, y0 + ((yN - y0) * i) / 24);
+      await page.waitForTimeout(14);
+    }
+    await page.waitForTimeout(350);
+    const hov = await page.evaluate(() => {
+      const counts = window.__hoverSamples.map((a) => a.filter((v) => v !== null).length);
+      return {
+        peak: Math.max(...counts),
+        multi: counts.filter((v) => v > 1).length,
+        frames: counts.length,
+      };
+    });
+    ok(hov.peak <= 1, 'G 行 hover 同帧最多 1 行带色 @' + u,
+      hov.peak <= 1
+        ? hov.frames + ' 帧，峰值 ' + hov.peak + ' 行'
+        : '峰值 ' + hov.peak + ' 行、多行帧 ' + hov.multi + '/' + hov.frames
+          + '（检查 index.css 的 transition:none 是否被覆盖）');
+  }
+
   // ---- 汇总 ----
   const passed = results.filter(r => r.pass).length;
   const failed = results.length - passed;
-  console.log('\n============================================================');
+  // 注意：这一行的格式被 test/run_all.py 用正则 (\d+)/(\d+)\s*==== 解析，
+  // 改动它会直接导致套件被判「通过数无法解析」而 FAIL。改格式必须同步 run_all.py:160。
+  console.log('\n===== UI 一致性汇总: ' + passed + '/' + results.length + ' =====');
   console.log('UI 一致性检查：' + passed + '/' + results.length + ' 通过' + (failed ? '，失败 ' + failed + ' 项' : ''));
   console.log('覆盖：' + agg.pages + ' 个页面 / ' + agg.rowsTotal + ' 个表格行 / ' + agg.cards.length + ' 个卡片 / ' + agg.ctrls.length + ' 个控件');
   console.log('============================================================');
