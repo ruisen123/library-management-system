@@ -4,10 +4,10 @@
     <!-- ===== 左：品牌区 45% ===== -->
     <aside class="brand-side">
       <div class="brand-inner">
+        <!-- 2026-12-08 作者裁定：删掉「面向中小型图书馆的借还管理平台」「借还 · 预约 · 巡检」。
+             一眼能看明白的功能不必写在页面上，写了就是 demo 感的来源。 -->
         <div class="brand-name">LibMS</div>
         <div class="brand-sub">图书借阅管理系统</div>
-        <p class="brand-desc">面向中小型图书馆的借还管理平台</p>
-        <div class="brand-feats">借还 · 预约 · 巡检</div>
       </div>
     </aside>
 
@@ -224,9 +224,10 @@
           </div>
         </template>
 
+        <!-- 技术栈同属解释性文字（使用者不需要知道用什么写的），2026-12-08 删 -->
         <div class="tech-line">
           <el-icon :size="13"><Reading /></el-icon>
-          <span>Spring Boot 3.2 · Vue 3 · MySQL 8</span>
+          <span>LibMS · 内部管理系统</span>
         </div>
       </div>
     </main>
@@ -423,32 +424,21 @@ async function quickLogin(username) {
   text-align: left;
 }
 
+/* 2026-12-08：删掉两行解释性文字后，左侧只剩品牌名与系统名，字号放大以撑住 45% 的版面，
+   与右侧登录卡片（标题 30px）形成同级视觉重量，不再显得"左边空、右边挤"。 */
 .brand-name {
-  font-size: 30px;
+  font-size: 52px;
   font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: 0.5px;
+  line-height: 1.1;
+  letter-spacing: 1px;
 }
 
 .brand-sub {
-  margin-top: var(--libms-space-sm);
-  font-size: 20px;
+  margin-top: var(--libms-space-md);
+  font-size: 26px;
   font-weight: 500;
-  line-height: 1.3;
-}
-
-.brand-desc {
-  margin: var(--libms-space-xl) 0 0;
-  font-size: 14px;
-  line-height: 1.7;
-  opacity: 0.8;
-}
-
-.brand-feats {
-  margin-top: var(--libms-space-lg);
-  font-size: 13px;
-  letter-spacing: 2px;
-  opacity: 0.8;
+  line-height: 1.35;
+  opacity: 0.92;
 }
 
 /* ===== 右：表单区 ===== */
