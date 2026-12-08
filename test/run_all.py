@@ -70,6 +70,10 @@ BROWSER_SUITES = [
     ("browser_extension", "test/browser/extension_ui.js", "js", 21),
     # 2026-10-23 推荐项界面：热门借阅条 + 读者额度 + 站内通知（铃铛/消息中心/已读）
     ("browser_recommended", "test/browser/recommended_ui.js", "js", 20),
+    # 2026-12-08 纳入门禁（此前只在本地手工跑，CI 与 run_all 都不覆盖 —— 视觉缺陷结构上拦不住）。
+    # A~F 30 项 + G 表格行 hover 同帧≤1 行 2 项 = 32 项。
+    # 注意：本套件汇总行必须保持 "X/Y ====" 格式（run_all 用正则 (\d+)/(\d+)\s*==== 解析）。
+    ("browser_ui_consistency", "test/browser/ui_consistency.js", "js", 32),
 ]
 # 专项套件（2026-10-24 D2-04 注册）：照跑、单列、但不计入 19 套件 585 项主口径
 # （与 test/mail/run_mail_test.py 独立执行同一思路；浏览器专项跟随 --browser 约定）。
