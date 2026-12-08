@@ -46,11 +46,11 @@
     <div class="chart-flex">
       <div class="page-card libms-card">
         <div class="card-title">月度借阅量趋势（近 12 个月）</div>
-        <div ref="trendRef" style="height: 320px"></div>
+        <div ref="trendRef" style="height: 240px"></div>
       </div>
       <div class="page-card libms-card">
         <div class="card-title">分类借阅占比</div>
-        <div ref="pieRef" style="height: 320px"></div>
+        <div ref="pieRef" style="height: 240px"></div>
       </div>
     </div>
 
@@ -179,7 +179,9 @@
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
 // ECharts 按需引入（docs/02 迭代五要求），显著减小首屏包体
 import * as echarts from 'echarts/core'
-import { LineChart, PieChart } from 'echarts/charts'
+// 2026-12-08：趋势图由折线改柱状，需显式注册 BarChart（本项目是 echarts/core 按需引入，
+// 不注册会用不了且只在控制台报「Series bar is used but not imported」，图表静默空白）
+import { LineChart, BarChart, PieChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { getOverview, getTrend, getPie, getTop, exportReport } from '@/api/stats'
@@ -189,7 +191,7 @@ import { msg } from '@/utils/message'
 import { saveBlobResponse } from '@/utils/download'
 import PageHeader from '@/components/layout/PageHeader.vue'
 
-echarts.use([LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
+echarts.use([LineChart, BarChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
 
 const loading = ref(false)
 const overview = reactive({
@@ -424,17 +426,30 @@ function renderTrend(data) {
     },
     yAxis: {
       type: 'value',
+      minInterval: 1, // 借阅量是整数，避免出现 0.5 / 1.5 这种刻度
       splitLine: { lineStyle: { color: token('--libms-border-light', '#F5F7FA') } }
     },
     tooltip: { trigger: 'axis' },
     series: [
+      // 2026-12-08 美化：折线改柱状。月度借阅量是「每月一个离散值」，柱状比折线更准确，
+      // 且本项目数据稀疏（全年 8 笔），折线会贴底成一条几乎平的线，视觉上像「图表没数据」。
+      // 柱状有实体、能在 0 值月份留出空位，一眼看得出「哪几个月有借阅」。
       {
-        type: 'line',
+        type: 'bar',
         data: data.values,
-        smooth: true,
-        itemStyle: { color: primaryColor },
-        lineStyle: { width: 3, color: primaryColor },
-        areaStyle: { color: alphaOf(primaryColor, 0.1) }
+        barMaxWidth: 26,
+        itemStyle: {
+          color: primaryColor,
+          borderRadius: [4, 4, 0, 0]
+        },
+        // 只在有值的位置显示数字，否则一排 0 会把图挤乱
+        label: {
+          show: true,
+          position: 'top',
+          fontSize: 11,
+          color: token('--libms-text-secondary', '#6B7280'),
+          formatter: (params) => (params.value > 0 ? String(params.value) : '')
+        }
       }
     ]
   })

@@ -64,7 +64,7 @@
             />
             <el-table-column label="状态" width="76">
               <template #default="{ row }">
-                <el-tag :type="statusTagType(row.status)" size="small">{{
+                <el-tag :type="borrowStatusTag(row.status)" size="small">{{
                   borrowStatusText(row.status)
                 }}</el-tag>
               </template>
@@ -187,7 +187,7 @@ import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { listBorrowRecords } from '@/api/borrow'
 import { listReservations, expireReservations } from '@/api/reservation'
-import { borrowStatusText, reservationStatusText, RESERVATION_STATUS_MAP } from '@/utils/dict'
+import { borrowStatusText, borrowStatusTag, reservationStatusText, RESERVATION_STATUS_MAP } from '@/utils/dict'
 import { useUserStore } from '@/stores/user'
 import { msg } from '@/utils/message'
 
@@ -201,10 +201,6 @@ const total = ref(0)
 const query = reactive({ page: 1, size: 10, keyword: '', status: '' })
 // 借出日期范围（docs/03：状态/日期筛选）
 const dateRange = ref([])
-
-function statusTagType(status) {
-  return { 1: 'warning', 2: 'info', 3: 'danger' }[status] || 'info'
-}
 
 async function loadList() {
   loading.value = true

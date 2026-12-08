@@ -413,6 +413,47 @@
       </el-tab-pane>
     </el-tabs>
 
+    <!-- 近期办理（2026-12-08 美化）：填补借还页下半区。复用借阅记录接口，零后端改动 -->
+    <section class="panel recent-panel libms-card" data-testid="recent-panel">
+      <div class="recent-head">
+        <span class="recent-title">近期办理</span>
+        <span class="recent-hint">最近 6 条借阅记录，按借出日期倒序</span>
+        <el-button link type="primary" data-testid="recent-refresh" @click="loadRecent"
+          >刷新</el-button
+        >
+      </div>
+      <el-table
+        v-if="recentList.length"
+        :data="recentList"
+        v-loading="recentLoading"
+        data-testid="recent-table"
+      >
+        <el-table-column label="读者" width="150">
+          <template #default="{ row }">
+            <div class="cell-primary">{{ row.userName }}</div>
+            <div class="cell-secondary">{{ row.readerNo }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="bookTitle"
+          label="图书"
+          min-width="260"
+          show-overflow-tooltip
+          class-name="cell-body"
+        />
+        <el-table-column prop="borrowDate" label="借出" width="120" class-name="cell-secondary" />
+        <el-table-column prop="dueDate" label="应还" width="120" class-name="cell-secondary" />
+        <el-table-column label="状态" width="96">
+          <template #default="{ row }">
+            <el-tag :type="borrowStatusTag(row.status)" size="small">{{
+              borrowStatusText(row.status)
+            }}</el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-else description="还没有借阅记录；办完第一笔后会出现在这里" :image-size="60" />
+    </section>
+
     <!-- 赔偿登记弹窗 -->
     <el-dialog v-model="compensate.visible" title="赔偿登记" width="480px">
       <el-form :model="compensate.form" label-width="90px">
@@ -458,7 +499,7 @@ import { listBooks } from '@/api/book'
 import { searchReaders, listBorrowRecords, borrowBook, returnBook, renewBook } from '@/api/borrow'
 import { compensateFine, listFines } from '@/api/fine'
 import { msg } from '@/utils/message'
-import { genderText } from '@/utils/dict'
+import { genderText, borrowStatusText, borrowStatusTag } from '@/utils/dict'
 
 const tab = ref('borrow')
 const loading = ref(false)
@@ -526,6 +567,34 @@ async function loadToday() {
     dueTodayTruncated.value = onLoanTotal > recs.length
   } catch (e) {
     // 概览失败不影响主流程
+  }
+  loadRecent()
+}
+
+/**
+ * 近期办理：最近 6 条借阅记录。
+ * 2026-12-08 美化：借还页内容只占一屏 3/4，下方 200+px 纯空白是「demo 感」的主要来源。
+ * 复用已有的借阅记录接口，零后端改动；借/还成功后由 loadToday 一并刷新。
+ */
+const recentList = ref([])
+const recentLoading = ref(false)
+
+async function loadRecent() {
+  recentLoading.value = true
+  try {
+    const res = await listBorrowRecords({ page: 1, size: 6 })
+    const recs = (res.data && res.data.records) || []
+    recentList.value = [...recs]
+      .sort(
+        (a, b) =>
+          String(b.borrowDate || '').localeCompare(String(a.borrowDate || '')) ||
+          (b.id || 0) - (a.id || 0)
+      )
+      .slice(0, 6)
+  } catch (e) {
+    recentList.value = []
+  } finally {
+    recentLoading.value = false
   }
 }
 
@@ -926,6 +995,28 @@ onBeforeUnmount(() => {
 .borrow-page {
   /* 底部留白：避开左下角助理浮动按钮（实测原遮挡确认条摘要 1936 px²）。 */
   padding: 0 0 96px;
+}
+/* 「近期办理」卡片（2026-12-08 美化）：填补一屏下半区，让页面用满而不是留 200px 空白 */
+.recent-panel {
+  margin-top: var(--libms-page-gap);
+}
+.recent-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--libms-space-sm);
+  margin-bottom: var(--libms-space-md);
+}
+.recent-title {
+  font-size: var(--libms-font-card-title);
+  font-weight: 600;
+  color: var(--libms-text-primary);
+}
+.recent-hint {
+  font-size: var(--libms-font-aux);
+  color: var(--libms-text-secondary);
+}
+.recent-head .el-button {
+  margin-left: auto;
 }
 .today-bar {
   /* 2026-12-07：原缺 display:flex，gap 对块级容器无效 → 三个指标各占一行。
