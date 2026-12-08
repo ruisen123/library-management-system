@@ -39,8 +39,11 @@ jobs:
         run: python3 test/ci_structure_check.py
 
   regression:
-    name: 全量回归（585 项）
-    # Dependabot 的依赖升级 PR 只跑构建与单测，不跑 585 项回归（节省 Actions 时间）
+    # 2026-12-08：原写死「585 项」已漂移（run_all 现有 20 个套件，含 2026-12-08 新增的
+    #   browser_ui_consistency）。job 名不再写死总数——数字随套件增删必然再漂，而 README 与
+    #   结构断言才是口径的真源。
+    name: 全量回归（含 UI 一致性）
+    # Dependabot 的依赖升级 PR 只跑构建与单测，不跑全量回归（节省 Actions 时间）
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
