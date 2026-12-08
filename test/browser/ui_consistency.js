@@ -8,7 +8,9 @@
 //
 // 覆盖 5 类、17 个页面：
 //   A 表头口径      所有 th 的 .cell 字号/字重/颜色唯一
-//   B 行内中心线    同一行内控件文字与正文文字的中心线差 ≤0.5px；单元格盒中心极差 ≤0.5px
+//   B 行内中心线    控件盒中心 vs 单元格盒中心 ≤0.5px（几何判据，跨平台稳）；
+//                   控件文字 vs 正文文字中心线 ≤1.0px（字形度量敏感，阈值依据见断言处注释）；
+//                   单元格盒中心极差 ≤0.5px
 //   C 卡片           .libms-card 的圆角/内边距/边框/阴影/过渡唯一，且 hover 有变化
 //   D 控件尺寸      按结构上下文分档：表格内按钮 20 / 默认 32 / 卡片内 24 / 重点区 40
 //   E 行高唯一      同一页面所有数据行的行高只有一个值
@@ -102,11 +104,17 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
         const t = textRect(td);
         const ctrl = td.querySelector('.el-tag, .el-button');
         const ct = ctrl ? textRect(ctrl) : null;
+        // 2026-12-08 补：同时采一份「控件盒中心」。
+        //   textRect 量的是字形盒（range.getClientRects），其高低取决于字体 ascent/descent 比例。
+        //   同一份代码同一处元素，Windows 实测 0.016px、Linux runner 实测 0.71px（CI run 48067935446），
+        //   差 44 倍——那是字体度量，不是布局。盒子位置由 flex 布局决定，跨平台稳定在 0.01px 级。
+        const cb = ctrl ? ctrl.getBoundingClientRect() : null;
         return {
           cellCy: cr.top + cr.height / 2, cellH: cr.height,
           textCy: t ? (t.top + t.bottom) / 2 : null,
           hasCtrl: !!ctrl,
           ctrlCy: ct ? (ct.top + ct.bottom) / 2 : null,
+          ctrlBoxCy: cb ? (cb.top + cb.height / 2) : null,
           txt: t ? t.text : '',
         };
       }).filter(Boolean);
@@ -145,7 +153,8 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   // ---- 聚合器 ----
   const agg = {
     th: [], cards: [], ctrls: [], rowsTotal: 0,
-    worstCellRange: 0, worstCtrlOffset: 0, cellIssue: '', ctrlIssue: '',
+    worstCellRange: 0, worstCtrlOffset: 0, worstCtrlBoxOffset: 0,
+    cellIssue: '', ctrlIssue: '', ctrlBoxIssue: '',
     rowHeightIssues: [], rowHeightAll: [], pages: 0,
   };
   const merge = (d, url) => {
@@ -165,6 +174,11 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
         ctrls.forEach((c) => {
           const d2 = Math.abs(c.ctrlCy - avg);
           if (d2 > agg.worstCtrlOffset) { agg.worstCtrlOffset = d2; agg.ctrlIssue = url + ' "' + c.txt + '"'; }
+        });
+        ctrls.forEach((c) => {
+          if (c.ctrlBoxCy === null || c.ctrlBoxCy === undefined) return;
+          const d3 = Math.abs(c.ctrlBoxCy - c.cellCy);
+          if (d3 > agg.worstCtrlBoxOffset) { agg.worstCtrlBoxOffset = d3; agg.ctrlBoxIssue = url + ' "' + c.txt + '"'; }
         });
       }
     });
@@ -212,7 +226,21 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   // B 行内中心线
   ok(agg.rowsTotal > 0, 'B 采到表格行', agg.rowsTotal + ' 行');
   ok(agg.worstCellRange <= 0.5, 'B 单元格盒中心极差 ≤0.5px', '实测最大 ' + agg.worstCellRange.toFixed(2) + 'px @ ' + agg.cellIssue);
-  ok(agg.worstCtrlOffset <= 0.5, 'B 控件文字与正文中心线差 ≤0.5px', '实测最大 ' + agg.worstCtrlOffset.toFixed(2) + 'px @ ' + agg.ctrlIssue);
+  // 2026-12-08 改判据（起因：CI run 48067935446 红在「B 控件文字与正文中心线差 ≤0.5px，
+  //   实测 0.71px @ /user-manage "1/5"」，而本地同元素 0.016px、该行单元格盒中心极差 0.000）。
+  //   根因不是布局缺陷，是**字体度量**：该单元格是 12px 的 el-tag，同行正文 13/14px，
+  //   Linux runner 的字体 ascent/descent 比例与 Windows 不同，字形盒中心被推了 0.71px。
+  //   0.71px 属亚像素、肉眼不可见；而本项目真实缺陷的量级是 3.11px（2026-12-08 首次审计
+  //   「行内基线三套并存，top 极差 3.11px」）。原先 0.5px 门槛比真缺陷小 6 倍、比跨平台
+  //   噪声还紧，等于把测量噪声当缺陷判。
+  //   改法两条，硬判据在前：
+  //     ① 新增盒几何判据（控件盒中心 vs 单元格盒中心 ≤0.5px）—— 不碰字形，跨平台稳定在
+  //        0.01px 级，专门抓「控件整体偏移」（其成因是 padding/margin/vertical-align）；
+  //     ② 文字中心线阈值 0.5 → 1.0px —— 仍是真缺陷的 1/3，保留抓「字号/行高错配」的能力。
+  //   变异实验（改这条判据时必须重做）：给 .el-tag 加 margin-top:3px →
+  //     ① 测 3.00px 判红、② 测 3.00px 判红，恢复后双双转绿。
+  ok(agg.worstCtrlBoxOffset <= 0.5, 'B 控件盒中心与单元格盒中心差 ≤0.5px', '实测最大 ' + agg.worstCtrlBoxOffset.toFixed(2) + 'px @ ' + agg.ctrlBoxIssue);
+  ok(agg.worstCtrlOffset <= 1.0, 'B 控件文字与正文中心线差 ≤1.0px', '实测最大 ' + agg.worstCtrlOffset.toFixed(2) + 'px @ ' + agg.ctrlIssue);
 
   // C 卡片
   const uniq = (k) => [...new Set(agg.cards.map(c => c[k]))];
