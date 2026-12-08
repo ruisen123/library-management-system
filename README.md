@@ -218,7 +218,19 @@ CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 53 项另
 
 **截至 2026-11-04 本机实测**（`npm audit --json`）：全量 **20 条（3 high / 17 moderate，0 critical）**，`npm audit --omit=dev` 生产依赖 **2 条（1 high / 1 moderate：echarts、follow-redirects）**。新增条目集中在 eslint 链的开发期依赖（`eslint`、`glob`、`minimatch`、`flat-cache` 等），同样不进 `vite build` 产物。
 
-上列 **14 条**为 2026-10-31 GitHub Dependabot 的告警口径，与本机 npm 告警库不同步（前者按 GitHub Advisory 库、后者按本机 `npm audit` 时的公告快照），两个数字不互相替代；**GitHub 侧 open 告警数尚未按新库重查**。处置结论不变：唯一进入产物的是 `echarts`（配置硬编码、无外部输入），后续统一升级 vite 与 echarts 6.x。
+上列 **14 条**为 2026-10-31 GitHub Dependabot 的告警口径，与本机 npm 告警库不同步（前者按 GitHub Advisory 库、后者按本机 `npm audit` 时的公告快照），两个数字不互相替代。
+
+**2026-12-08 GitHub 侧复验**（`GET /repos/ruisen123/library-management-system/dependabot/alerts?state=open`）：**5 条 open —— 1 critical / 3 high / 1 medium**，逐条落在上文已论证的两类里，**无一进入构建产物**：
+
+| 包 | 严重度 | 引入链 | 实际暴露面 |
+|---|---|---|---|
+| cross-spawn ×3 | critical + high ×2 | eslint（devDependencies，`dev: true`） | 只在开发机跑 lint 时存在；`frontend/dist` 中 `cross-spawn`/`child_process` 命中 **0** |
+| glob ×1 | medium | rimraf（devDependencies，`dev: true`） | 同上，产物命中 **0** |
+| follow-redirects ×1（1.16.0） | high | axios 的 Node http adapter | 浏览器走 XHR/fetch 适配器；产物中 `follow-redirects` 命中 **0**，仅 `maxRedirects` 作为 axios 通用配置项名出现 1 处；本项目 `test/` 无 `require('axios')`，无 Node 端调用 |
+
+复验命令（可重跑）：`grep -r "follow-redirects\|cross-spawn\|child_process" frontend/dist` → 0 命中；`node -e "const p=require('./package-lock.json').packages; console.log(p['node_modules/cross-spawn'].dev, p['node_modules/glob'].dev)"` → `true true`。
+
+**处置结论：本轮不升级。** 理由与代价：升级 cross-spawn/glob 要连带把 eslint、rimraf 抬大版本（回归风险与答辩无关）；follow-redirects 的漏洞只在 Node 端 axios 适配器路径生效，而本项目前端是浏览器应用、测试脚本不用 axios。唯一进入产物的仍是 `echarts 5.6.0`（图表配置硬编码、不接受外部输入），计划与 vite 一并升级到 6.x。
 
 ## 许可
 
