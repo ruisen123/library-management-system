@@ -43,11 +43,21 @@ class JwtUtilsTest {
     }
 
     @Test
-    @DisplayName("篡改令牌任意字符即校验失败（签名保护）")
+    @DisplayName("篡改签名段首字符即校验失败（签名保护）")
     void tamperedTokenReturnsNull() {
         String token = jwt.generateToken(1L, "u", "READER", "p");
-        char last = token.charAt(token.length() - 1);
-        String tampered = token.substring(0, token.length() - 1) + (last == 'A' ? 'B' : 'A');
+
+        // 不能篡改**最后一个字符**：HS256 签名是 32 字节，base64url 编码成 43 个字符，
+        //   43×6 = 258 位而有效位只有 256，末字符的高 2 位是填充位。
+        //   若原字符与替换字符的低 4 位相同（例：'Q'=16 与 'A'=0，低 4 位都是 0），
+        //   解码出的字节完全一致 → 签名仍然合法 → 解析成功，测试假失败。
+        //   2026-12-08 CI 实际踩中：expected <null> but was Claims{sub=1, username=u, ...}。
+        //   改成篡改**签名段第一个字符**：该位 6 位全部有效，改动必然改变签名字节，
+        //   验证一定失败，与 token 内容（iat/exp）无关，零概率 flaky。
+        int sigStart = token.lastIndexOf('.') + 1;
+        char[] chars = token.toCharArray();
+        chars[sigStart] = chars[sigStart] == 'A' ? 'B' : 'A';
+        String tampered = new String(chars);
 
         assertNull(jwt.parseToken(tampered));
         assertNull(jwt.getUserId(tampered));
