@@ -321,6 +321,37 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
     noNotAllowed.length ? noNotAllowed.map(x => x.page + ' "' + x.txt + '" cursor=' + x.cursor).join(' / ') : '全部正确');
 
 
+
+  // ===== H 页面清单与路由一致（2026-12-08 补，防漂移）=====
+  // 为什么要这条：ADMIN_PAGES/READER_PAGES 是手写常量，新增一个页面时
+  //   脚本不会报错，只会静默不测它 —— 视觉规范就漏了一页，而且没人发现。
+  // 判据绑结构：从 router/index.js 抽 path，与本文件的页面清单做集合比对。
+  {
+    const fs = require('fs');
+    const path = require('path');
+    const routerFile = path.join(__dirname, '../../frontend/src/router/index.js');
+    if (!fs.existsSync(routerFile)) {
+      ok(false, 'H 页面清单与路由一致', '找不到 ' + routerFile + '（工作目录不对？）');
+    } else {
+      const src = fs.readFileSync(routerFile, 'utf8');
+      const routes = [...new Set([...src.matchAll(/path:\s*'([^']+)'/g)]
+        .map(m => m[1])
+        .filter(p => p && p !== '/' && p !== '/:pathMatch(.*)*' && !p.startsWith(':')))]
+        .map(p => (p.startsWith('/') ? p : '/' + p))
+        .map(p => p.replace(/:id/g, '1'));
+      // 明确不纳入视觉断言的路由（登录页没有表格/卡片，规范不适用）；新增排除项必须写在这里并说明理由
+      const EXEMPT = new Set(['/login']);
+      const covered = new Set([...ADMIN_PAGES, ...READER_PAGES]);
+      const missing = routes.filter(p => !EXEMPT.has(p) && !covered.has(p));
+      const orphan = [...covered].filter(p => !routes.includes(p));
+      ok(missing.length === 0 && orphan.length === 0,
+        'H 页面清单与路由一致（' + covered.size + ' 页，排除 ' + [...EXEMPT].join(',') + '）',
+        (missing.length ? '路由有但未纳入断言：' + missing.join(',') + ' ' : '')
+        + (orphan.length ? '清单里有但路由已不存在：' + orphan.join(',') : '')
+        || ('路由 ' + routes.length + ' 条，全部覆盖'));
+    }
+  }
+
   // ===== G 表格行 hover：同一帧最多 1 行带色（2026-12-08 补）=====
   // 来历：Element Plus 在「0 < 行数 < 100」时自动加 el-table--enable-row-transition
   //   (element-plus/es/components/table/src/table.vue...mjs:208)，该类给每个 td 挂
