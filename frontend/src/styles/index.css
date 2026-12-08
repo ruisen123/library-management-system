@@ -652,3 +652,18 @@ body .el-table th.cell-secondary .cell {
   color: var(--libms-text-primary);
 }
 
+
+/* ===== 表格行 hover 背景：禁用过渡（2026-12-08 作者确认根因） =====
+   Element Plus 在「0 < 行数 < 100」时自动给表格加 el-table--enable-row-transition
+   （node_modules/element-plus/es/components/table/src/table.vue...mjs:208），
+   该类让每个 td 挂 transition: background-color 0.25s ease 1ms
+   （theme-chalk/src/table.scss:659-663，#23955）。
+   鼠标纵向扫过一列时，路过的行要 0.25s 才淡完，于是同一帧出现 2~3 行同时带蓝，
+   肉眼即「鼠标移开后那行还是蓝的，移到别处又多一行蓝」。
+   实测（alpha 判据，判「蓝色系且 alpha>0.02」而非精确匹配 RGB）：
+     修复前 最大同时带色 3 行、19/76 帧出现多行；
+     注入 transition:none 后 最大 1 行、0 帧。
+   hover 是瞬时反馈，不该有淡出尾巴。全站 16 个表格统一生效，不逐页打补丁。 */
+body .el-table.el-table--enable-row-transition .el-table__body td.el-table__cell {
+  transition: none;
+}
