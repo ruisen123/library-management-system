@@ -16,8 +16,14 @@ export const USER_STATUS_MAP = { 0: '冻结', 1: '正常' }
 /** 借阅状态 */
 export const BORROW_STATUS_MAP = { 1: '在借', 2: '已还', 3: '已赔偿' }
 
+/** 借阅状态 → Element Plus tag 类型（2026-12-08 从 BorrowRecord.vue 的局部函数上收，供借还页「近期办理」共用） */
+export const BORROW_STATUS_TAG_MAP = { 1: 'warning', 2: 'info', 3: 'danger' }
+
 /** 罚金类型 */
 export const FINE_TYPE_MAP = { 1: '逾期罚金', 2: '破损赔偿', 3: '遗失赔偿' }
+
+/** 罚金类型 → Element Plus tag 类型（原 MyBorrow.vue 局部函数，2026-12-08 上收） */
+export const FINE_TYPE_TAG_MAP = { 1: 'warning', 2: 'danger', 3: 'danger' }
 
 /** 罚金缴纳状态 */
 export const FINE_STATUS_MAP = { 1: '未缴', 2: '已缴' }
@@ -76,8 +82,14 @@ export const userStatusText = (s) => USER_STATUS_MAP[s] ?? ''
 /** 借阅状态 → 中文 */
 export const borrowStatusText = (s) => BORROW_STATUS_MAP[s] ?? ''
 
+/** 借阅状态 → Element Plus tag 类型 */
+export const borrowStatusTag = (s) => BORROW_STATUS_TAG_MAP[s] || 'info'
+
 /** 罚金类型 → 中文 */
 export const fineTypeText = (t) => FINE_TYPE_MAP[t] ?? ''
+
+/** 罚金类型 → Element Plus tag 类型 */
+export const fineTypeTag = (t) => FINE_TYPE_TAG_MAP[t] || 'danger'
 
 /** 罚金状态 → 中文 */
 export const fineStatusText = (s) => FINE_STATUS_MAP[s] ?? ''

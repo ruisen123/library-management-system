@@ -80,6 +80,10 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
       if (el.closest('.el-dialog')) return 'dialog';
       if (el.closest('.el-menu') || el.closest('.el-header') || el.closest('.navbar') || el.closest('header') || el.closest('.el-dropdown')) return 'chrome';
       if (el.closest('.book-card')) return 'bookcard';
+      // 表单字段内的标签 = 页级「身份徽标」（个人中心里的角色/状态），用默认 24px；
+      // 其余非表格标签 = 列表行内状态标签（如通知条的「到期提醒」），用 small 20px。
+      // 2026-12-08 补：只按「是否在表格内」分档会把通知条标签误判成 24px。
+      if (el.closest('.el-form-item')) return 'form';
       return 'page';
     };
 
@@ -221,11 +225,11 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   // D 尺寸（按上下文分档）
   // 结构上下文 → 允许的高度集合（docs/13 §3.4 SZ-1~SZ-4）
   const allow = {
-    'input@page': [32, 40], 'input@dialog': [32], 'input@bookcard': [],
-    'select@page': [32, 40], 'select@pager': [32], 'select@dialog': [32],
-    'btn@page': [32, 40], 'btn@dialog': [32], 'btn@bookcard': [24], 'btn@table': [32],
-    'btnLink@page': [20], 'btnLink@table': [20], 'btnLink@dialog': [24],
-    'tag@table': [20], 'tag@page': [24], 'tag@dialog': [20], 'tag@bookcard': [20],
+    'input@page': [32, 40], 'input@dialog': [32], 'input@bookcard': [], 'input@form': [32],
+    'select@page': [32, 40], 'select@pager': [32], 'select@dialog': [32], 'select@form': [32],
+    'btn@page': [32, 40], 'btn@dialog': [32], 'btn@bookcard': [24], 'btn@table': [32], 'btn@form': [32],
+    'btnLink@page': [20], 'btnLink@table': [20], 'btnLink@dialog': [24], 'btnLink@form': [20],
+    'tag@table': [20], 'tag@page': [20], 'tag@form': [24], 'tag@dialog': [20], 'tag@bookcard': [20],
   };
   const byCtx = {};
   agg.ctrls.forEach(c => { const k = c.k + '@' + c.ctx; (byCtx[k] = byCtx[k] || []).push(c.h); });

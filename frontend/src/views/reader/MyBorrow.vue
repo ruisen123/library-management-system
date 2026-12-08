@@ -184,7 +184,7 @@
             />
             <el-table-column label="状态" width="110">
               <template #default="{ row }">
-                <el-tag :type="statusTagType(row.status)" size="small">{{
+                <el-tag :type="borrowStatusTag(row.status)" size="small">{{
                   borrowStatusText(row.status)
                 }}</el-tag>
               </template>
@@ -292,7 +292,9 @@ import { useUserStore } from '@/stores/user'
 import { msg } from '@/utils/message'
 import {
   borrowStatusText,
+  borrowStatusTag,
   fineTypeText,
+  fineTypeTag,
   fineStatusText,
   reservationStatusText
 } from '@/utils/dict'
@@ -345,14 +347,6 @@ function todayStr() {
 /** 剩余天数：<0 表示已逾期（取绝对值即逾期天数） */
 function remainDays(dueDate) {
   return Math.floor((new Date(dueDate) - new Date(todayStr())) / 86400000)
-}
-
-function statusTagType(status) {
-  return { 1: 'warning', 2: 'info', 3: 'danger' }[status] || 'info'
-}
-
-function fineTypeTag(type) {
-  return { 1: 'warning', 2: 'danger', 3: 'danger' }[type] || 'danger'
 }
 
 function reservationStatusTag(status) {
