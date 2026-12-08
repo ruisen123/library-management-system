@@ -652,19 +652,3 @@ body .el-table th.cell-secondary .cell {
   color: var(--libms-text-primary);
 }
 
-
-/* ===== 只读列表关闭行 hover 高亮（2026-12-08） =====
-   背景：作者报告操作日志页「鼠标移开后行仍保持蓝色，移到新处又多一行蓝」。
-   排查：headless 4 轮（含滚动路径、hover-row class、pointer-events 注入对照）
-        始终只能复现 1 行高亮，判定为真实浏览器渲染层的 :hover 重算时机问题，
-        在无显卡合成的 headless 里无法复现，也就无法用断言锁住。
-   取舍：该页是纯只读列表，行 hover 高亮不承载任何操作语义（无行内按钮、无 row-click），
-        去掉它 = 100% 消除该现象，且不损失功能；其余页面保留 hover。
-        若后续确需该页有悬停反馈，改用 box-shadow 或左侧色条，不要用整行背景色。 */
-.el-table.no-row-hover .el-table__body tbody tr:hover > td.el-table__cell,
-.el-table.no-row-hover .el-table__body tbody tr.hover-row > td.el-table__cell {
-  background-color: transparent;
-}
-.el-table.no-row-hover.el-table--striped .el-table__body tr.el-table__row--striped:hover > td.el-table__cell {
-  background-color: var(--el-fill-color-lighter, #fafafa);
-}

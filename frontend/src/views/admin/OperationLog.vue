@@ -17,9 +17,7 @@
         <el-button @click="resetQuery">重置</el-button>
       </div>
 
-      <!-- no-row-hover：本页是纯只读列表，行级 hover 高亮曾在真实浏览器出现「多行保持高亮」的渲染残留，
-         去掉整行 hover 不损失任何功能（无行内按钮、无 row-click）。见 index.css 同名注释。 -->
-    <el-table :data="list" stripe class="no-row-hover">
+      <el-table :data="list" stripe>
         <el-table-column
           prop="createTime"
           label="操作时间"
