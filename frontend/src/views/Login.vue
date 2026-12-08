@@ -15,13 +15,8 @@
     <main class="form-side">
       <div class="form-wrap">
         <h1 class="login-title">{{ mode === 'login' ? '欢迎登录' : '注册读者证' }}</h1>
-        <p class="login-sub">
-          {{
-            mode === 'login'
-              ? '请使用系统分配的账号进入'
-              : '填写信息后即可自助借阅，注册成功自动登录'
-          }}
-        </p>
+        <!-- 2026-12-08 作者裁定：删掉标题下的说明行（含「请使用系统分配的账号进入」）。
+             登录页标题已经说清在做什么，再补一句就是解释性文字，属 demo 感来源。 -->
 
         <!-- ========== 登录 ========== -->
         <template v-if="mode === 'login'">
