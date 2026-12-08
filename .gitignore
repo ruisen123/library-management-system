@@ -14,8 +14,12 @@ __pycache__/
 
 # ---- 测试临时产物 ----
 # 注意：test/artifacts 下的 .md 报告是交付证据（文档引用），必须保留；
-#       这里只排除同目录里测试运行时生成的 xlsx。
+#       这里只排除测试运行时生成的 xlsx、上传落盘目录与截图目录。
 test/artifacts/*.xlsx
+test/artifacts/cover_upload_*/
+test/artifacts/screenshots/
+# 后端重启时的标准错误重定向（0 字节过程文件）
+backend_restart.err
 
 # ---- 过程材料（不是代码）----
 out/

@@ -16,7 +16,7 @@
     6. 判定 = 退出码 0 且 通过数可解析 且 通过数 == 期望数，任一不符即 FAIL
        （2026-10-24 加固：此前期望数不符只写备注仍算 PASS，断言被静默跳过时门禁照样绿）
     7. 专项套件（fix_verify_20261023 / browser_fix_ui）单列执行与统计，
-       不计入 19 套件 585 项主口径（对外口径不变）
+       不计入 20 套件 612 项主口径（对外口径不变）
 
 设计原则：纯标准库、无 shell 管道依赖（本机 coreutils 可能缺失）；
 适配本项目的 MySQL 8 / python / node 安装位置（见 _common 候选表）。
@@ -88,13 +88,13 @@ BROWSER_SUITES = [
 #   断言数维持 37；本地实测 37/37，故期望数为 37。
 ("browser_ui_consistency", "test/browser/ui_consistency.js", "js", 37),
 ]
-# 专项套件（2026-10-24 D2-04 注册）：照跑、单列、但不计入 19 套件 585 项主口径
+# 专项套件（2026-10-24 D2-04 注册）：照跑、单列、但不计入 20 套件 612 项主口径
 # （与 test/mail/run_mail_test.py 独立执行同一思路；浏览器专项跟随 --browser 约定）。
 # 理由：10-23 修复的 4 类关键行为（重复在借 / 锁定放行+LOGIN_LOCKED / 库存增加顺延 /
-# 统计占比基准）在 585 项内零保护，对应断言原本只在未注册的这两个脚本里。
+# 统计占比基准）在 612 项内零保护，对应断言原本只在未注册的这两个脚本里。
 SPECIAL_SUITES = [
     ("fix_verify_20261023", "test/fix_verify_20261023.py", "py", 35),
-    # 2026-10-25 P1：封面接口独立专项（不计入 585 主口径）
+    # 2026-10-25 P1：封面接口独立专项（不计入 612 主口径）
     ("cover_test", "test/cover_test.py", "py", 9),
     ("browser_fix_ui", "test/browser/fix_ui_20261023.js", "js", 9),
 ]
@@ -117,7 +117,7 @@ def _file_sha256(path):
 
 
 def code_fingerprint(root):
-    """(jar sha256, 种子 SQL sha256)——报告头自证主口径 585 项对应哪一版代码（D2-14）。"""
+    """(jar sha256, 种子 SQL sha256)——报告头自证主口径 612 项对应哪一版代码（D2-14）。"""
     return (_file_sha256(os.path.join(root, "backend", "target", "libms-backend-1.0.0.jar")),
             _file_sha256(os.path.join(root, "docs", "04_数据库设计.sql")))
 
@@ -320,7 +320,7 @@ def main():
         print("浏览器套件（--browser）：")
         for n, p, k, e in BROWSER_SUITES:
             print(f"  - {n:<16} {p}  （期望 {e} 项）")
-        print("专项套件（单列，不计入 585 项主口径；browser_fix_ui 需 --browser）：")
+        print("专项套件（单列，不计入 612 项主口径；browser_fix_ui 需 --browser）：")
         for n, p, k, e in SPECIAL_SUITES:
             print(f"  - {n:<16} {p}  （期望 {e} 项）")
         return 0
@@ -367,11 +367,11 @@ def main():
             for ln in rec["tail"].splitlines():
                 print("    | " + ln)
 
-    # ---------- 专项套件（单列执行；不计入 19 套件 585 项主口径） ----------
+    # ---------- 专项套件（单列执行；不计入 20 套件 612 项主口径） ----------
     special_records = []
     if specials:
         print("\n" + "-" * 78)
-        print("专项套件（不计入 19 套件 585 项主口径）")
+        print("专项套件（不计入 20 套件 612 项主口径）")
         print("-" * 78)
     for name, path, kind, expect in specials:
         print(f"\n---- 运行【专项】{name}（{path}）----")
@@ -468,7 +468,7 @@ def main():
                 f.write(f"| {r['name']} | {r['passed'] if r['passed'] is not None else '-'} | {r['seconds']}s "
                         f"| {r['code']} | {'PASS' if r['ok'] else 'FAIL'} | {r['note']} |\n")
             if special_records:
-                f.write("\n### 专项套件（单列；不计入 585 项口径）\n\n")
+                f.write("\n### 专项套件（单列；不计入 612 项口径）\n\n")
                 f.write("| 套件 | 通过 | 耗时 | 退出码 | 结果 | 备注 |\n|---|---|---|---|---|---|\n")
                 for r in special_records:
                     f.write(f"| [专项] {r['name']} | {r['passed'] if r['passed'] is not None else '-'} | {r['seconds']}s "
