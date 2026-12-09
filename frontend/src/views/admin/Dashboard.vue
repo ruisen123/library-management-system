@@ -236,6 +236,24 @@ const pieRef = ref(null)
 let trendChart = null
 let pieChart = null
 
+// 转义 ECharts tooltip formatter 里拼进来的动态文本。
+// 来历（2026-12-09 实测确证）：echarts 的 TooltipHTMLContent 用 el.innerHTML 渲染
+//   formatter 的返回值（node_modules/echarts/lib/component/tooltip/TooltipHTMLContent.js:311）。
+//   分类名来自 category.name，后端无 @Pattern 校验（Category.java:23 只有字段声明），
+//   实测 POST /categories 传入 `<img src=x onerror="window.__xss=1">` 返回 code=200 成功入库，
+//   且 /stats/pie 原样返回该字符串。管理员打开总览页 hover 饼图即执行脚本。
+//   复现证据：复刻本文件第 469 行 formatter 后 window.__xss===1、DOM 出现 <img src="x">。
+// 修法：把动态文本的 & < > " ' 转成实体，实体在 innerHTML 里只会显示为字符，不会被解析成标签。
+//   不用 echarts 自带的 tooltip.confine / rich text —— 前者管位置不管转义，后者要重写全部格式。
+function escHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 // 数据健康诊断：报告对象（null 表示尚未巡检）与执行中标记
 const audit = ref(null)
 const auditing = ref(false)
@@ -466,7 +484,11 @@ function renderPie(data) {
   const total = data.reduce((s, d) => s + (Number(d.value) || 0), 0) || 1
   const pctOf = (v) => ((Number(v) || 0) / total * 100).toFixed(1) + '%'
   pieChart.setOption({
-    tooltip: { trigger: 'item', formatter: (p) => p.name + '：' + p.value + ' 笔（' + p.percent + '%）' },
+    tooltip: {
+      trigger: 'item',
+      // p.name 来自 category.name（用户可写），必须转义后再拼 —— 详见上方 escHtml 注释
+      formatter: (p) => escHtml(p.name) + '：' + escHtml(p.value) + ' 笔（' + escHtml(p.percent) + '%）'
+    },
     legend: {
       bottom: 0,
       icon: 'circle',
@@ -474,6 +496,8 @@ function renderPie(data) {
       itemHeight: 8,
       textStyle: { fontSize: 10 },
       // 图例直接给出「名称 + 占比」，替代原先画在扇区上的百分比
+      // 注：图例由 zrender 画在 canvas 上（legend 目录内无 innerHTML），不是 DOM 注入面，
+      //   故此处无需转义；只有 tooltip 是 DOM + innerHTML 渲染（见上方 escHtml 注释）。
       formatter: (name) => {
         const it = data.find((d) => d.name === name)
         return it ? name + ' ' + pctOf(it.value) : name
