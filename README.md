@@ -194,7 +194,7 @@ CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 4 套件 
 
 之所以有这么多份：每次改动后都跑一遍全量回归并把报告落盘，而不是攒到最后一次性验证。这些报告也可反向核对——某轮修了哪个缺陷、当时断言数是多少，都能在对应的报告里查到。
 
-> 目录说明里写的保留策略是「只留最近 10 份 `audit_*.md`」，2026-11-02 执行过一次（112 → 10）；此后每轮新报告只新增、没有再按策略清理，所以累积到现在 96 份。真要瘦身时按该目录 `README.md` 的命令执行，**动手前先看那里的「被引用、不能删」清单**——论文、门禁脚本与 `docs/13` 各引用了其中几份当证据。
+> 目录说明里写的保留策略是「只留最近 10 份 `audit_*.md`」，2026-11-02 执行过一次（112 → 10）；此后每轮新报告只新增、没有再按策略清理，所以累积到现在 96 份。真要瘦身时按该目录 `README.md` 的命令执行，**动手前先看那里的「被引用、不能删」清单**——设计文档、门禁脚本与 `docs/13` 各引用了其中几份当证据。
 
 
 ## 文档
@@ -235,9 +235,9 @@ CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 4 套件 
 
 复验命令（可重跑）：`grep -r "follow-redirects\|cross-spawn\|child_process" frontend/dist` → 0 命中；`node -e "const p=require('./package-lock.json').packages; console.log(p['node_modules/cross-spawn'].dev, p['node_modules/glob'].dev)"` → `true true`。
 
-**处置结论：本轮不升级。** 理由与代价：升级 cross-spawn/glob 要连带把 eslint、rimraf 抬大版本（回归风险与答辩无关）；follow-redirects 的漏洞只在 Node 端 axios 适配器路径生效，而本项目前端是浏览器应用、测试脚本不用 axios。唯一进入产物的仍是 `echarts 5.6.0`（图表配置硬编码、不接受外部输入），计划与 vite 一并升级到 6.x。
+**处置结论：本轮不升级。** 理由与代价：升级 cross-spawn/glob 要连带把 eslint、rimraf 抬大版本（回归风险与本次交付无关）；follow-redirects 的漏洞只在 Node 端 axios 适配器路径生效，而本项目前端是浏览器应用、测试脚本不用 axios。唯一进入产物的仍是 `echarts 5.6.0`（图表配置硬编码、不接受外部输入），计划与 vite 一并升级到 6.x。
 
-**2026-12-10 起暂停自动 PR**：为让答辩前的仓库保持干净，`.github/dependabot.yml` 四个 ecosystem（npm backend / npm frontend / maven / github-actions）的 `open-pull-requests-limit` 已置 **0**——不再自动开依赖升级 PR。此前累积的 5 个 PR（#19 axios / #20 element-plus / #21 vue / #24 mybatis-plus / #25 playwright）已关闭、对应分支已删除，仓库当前 **open PR = 0**、远程分支仅 `master`。**安全告警不受影响**（仍走 security updates 通道），升级方案同上；答辩后把 `open-pull-requests-limit` 改回 1~3 即恢复。核查命令：`git ls-remote --heads origin` 与 `GET /repos/ruisen123/library-management-system/pulls?state=open`。
+**2026-12-10 起暂停自动 PR**：为让交付前的仓库保持干净，`.github/dependabot.yml` 四个 ecosystem（npm backend / npm frontend / maven / github-actions）的 `open-pull-requests-limit` 已置 **0**——不再自动开依赖升级 PR。此前累积的 5 个 PR（#19 axios / #20 element-plus / #21 vue / #24 mybatis-plus / #25 playwright）已关闭、对应分支已删除，仓库当前 **open PR = 0**、远程分支仅 `master`。**安全告警不受影响**（仍走 security updates 通道），升级方案同上；需要恢复自动升级时把 `open-pull-requests-limit` 改回 1~3 即可。核查命令：`git ls-remote --heads origin` 与 `GET /repos/ruisen123/library-management-system/pulls?state=open`。
 
 ## 许可
 
