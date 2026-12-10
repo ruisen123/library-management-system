@@ -102,6 +102,10 @@ SPECIAL_SUITES = [
     # 2026-10-25 P1：封面接口独立专项（不计入 612 主口径）
     ("cover_test", "test/cover_test.py", "py", 9),
     ("browser_fix_ui", "test/browser/fix_ui_20261023.js", "js", 9),
+    # 2026-12-10：变异抽检（mutation_20261210.md）发现的三处断言盲区——
+    # 图书已删/用户已删时的还书回滚、在借图书禁止删除，612 项主口径内零保护。
+    # 该套件只守这三条，不改变主口径。
+    ("gap_guard_test", "test/gap_guard_test.py", "py", 12),
 ]
 
 SUITE_TIMEOUT = 300  # 单套件上限（秒）

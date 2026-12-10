@@ -152,7 +152,7 @@ python test/run_all.py --browser
 - `构建与结构断言`：后端编译打包、前端构建，以及 `test/ci_structure_check.py`——把本文档里的 15 / 59 / 17 / 10 四个数字与代码绑定，任一处对不上就失败
 - `全量回归（含 UI 一致性）`：ubuntu runner 上起 MySQL 8.0 service、构建并启动后端 jar、起 vite dev server、安装 Playwright，跑 `test/run_all.py --browser`
 
-CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 53 项另计）。本机历史报告见 `test/artifacts/`。
+CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 4 套件 65 项另计，含 2026-12-10 新增的 `gap_guard_test` 12 项断言盲区守卫）。本机历史报告见 `test/artifacts/`。
 
 ## 实测性能
 
