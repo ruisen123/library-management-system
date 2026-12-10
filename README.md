@@ -237,6 +237,8 @@ CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 4 套件 
 
 **处置结论：本轮不升级。** 理由与代价：升级 cross-spawn/glob 要连带把 eslint、rimraf 抬大版本（回归风险与答辩无关）；follow-redirects 的漏洞只在 Node 端 axios 适配器路径生效，而本项目前端是浏览器应用、测试脚本不用 axios。唯一进入产物的仍是 `echarts 5.6.0`（图表配置硬编码、不接受外部输入），计划与 vite 一并升级到 6.x。
 
+**2026-12-10 起暂停自动 PR**：为让答辩前的仓库保持干净，`.github/dependabot.yml` 四个 ecosystem（npm backend / npm frontend / maven / github-actions）的 `open-pull-requests-limit` 已置 **0**——不再自动开依赖升级 PR。此前累积的 5 个 PR（#19 axios / #20 element-plus / #21 vue / #24 mybatis-plus / #25 playwright）已关闭、对应分支已删除，仓库当前 **open PR = 0**、远程分支仅 `master`。**安全告警不受影响**（仍走 security updates 通道），升级方案同上；答辩后把 `open-pull-requests-limit` 改回 1~3 即恢复。核查命令：`git ls-remote --heads origin` 与 `GET /repos/ruisen123/library-management-system/pulls?state=open`。
+
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。
