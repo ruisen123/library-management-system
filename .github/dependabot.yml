@@ -1,4 +1,9 @@
 version: 2
+# 2026-12-10：答辩前暂停自动版本升级 PR（open-pull-requests-limit: 0）。
+# 原因：11-04 ~ 12-09 期间累积了 5 个未关闭 PR（vue / element-plus / axios / playwright / mybatis-plus，
+# 全部是 minor/patch）。答辩在 2027 年 3-4 月，此期间任何依赖变更都要重跑 612 项回归，
+# 收益（版本号好看）小于风险（构建或图表渲染挂掉）。安全告警仍走 Dependabot security updates，不受此影响。
+# 恢复方式：答辩结束后把各 ecosystem 的 open-pull-requests-limit 改回 1~3 即可。
 updates:
   # 只接受 minor / patch 升级：主版本升级（如 Spring Boot 3 -> 4、vite 5 -> 8）必然破坏构建，
   # 由人工评估后再手动升，避免 Dependabot 一次性开出大量红灯 PR。
@@ -6,7 +11,7 @@ updates:
     directory: "/backend"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -15,7 +20,7 @@ updates:
     directory: "/frontend"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -24,7 +29,7 @@ updates:
     directory: "/test/browser"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -33,7 +38,7 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
