@@ -92,7 +92,7 @@ async function handleBlobResponse(response) {
   if (!isJson) {
     return response
   }
-  let res = null
+  let res
   try {
     res = JSON.parse(await data.text())
   } catch (e) {
