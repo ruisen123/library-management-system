@@ -7,51 +7,18 @@ LibMS 后端扩展测试（查漏补缺第二弹）
 """
 import json
 import os
-import subprocess
 import sys
 import time
 import threading
 import urllib.request
 import urllib.error
 
+from _common import db_one
+
 BASE = os.environ.get("LIBMS_BASE", "http://localhost:8080")
 PASS = 0
 FAIL = 0
 TMP = {}  # 记录临时创建的数据 id 供清理
-DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")  # 可用环境变量覆盖（默认本地测试口令，见运行手册）
-DB_NAME = (os.environ.get("LIBMS_TEST_DB") or os.environ.get("LIBMS_DB_NAME") or "library_db_test")  # 测试库名由 LIBMS_TEST_DB 指定（专用库，不碰 library_db）
-
-
-def db_one(sql):
-    """标量查询：对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（2026-12-16 加固）。
-
-    仅对 SELECT 重试；INSERT/UPDATE/DELETE 等写语句直接返回一次执行结果（避免重复写入）。
-    """
-    import time as _time
-    got = _db_one_raw(sql)
-    if sql.lstrip()[:6].upper() != "SELECT":
-        return got
-    for _ in range(2):
-        if got != "":
-            break
-        _time.sleep(0.25)
-        got = _db_one_raw(sql)
-    return got
-
-
-def _db_one_raw(sql):
-    """直接查库返回单值（用于数据一致性对账——API 层返回码无法覆盖账实漂移，如库存回补丢失）。
-    mysql 客户端不可用时返回 None（跳过断言，避免无该环境的机器误报失败）。"""
-    for cmd in ("mysql", "C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe"):
-        try:
-            r = subprocess.run(
-                [cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE " + DB_NAME + "; " + sql],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
-            if r.returncode == 0:
-                return r.stdout.strip()
-        except Exception:
-            continue
-    return None
 
 
 def baseline_check():

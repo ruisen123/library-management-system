@@ -116,22 +116,40 @@ def db_multi(sql):
     return None
 
 
-def db_one(sql):
+def db_one(sql, database=None):
     """直查数据库返回单值；mysql 不可用返回 None。
 
     对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（2026-12-16 全量回归实测
     reservation_test / extension_test 各遇到一次，见内部资料 2026-12-16_依赖治理C方案）。
     仅对 SELECT 重试；写语句（INSERT/UPDATE/DELETE 等）只执行一次。
+    database 缺省（None）查 DB_NAME；显式指定库名时改查该库（如 extension_test 的临时库）。
     """
     import time as _time
-    got = db_multi(sql)
+
+    def _query():
+        if database is None:
+            return db_multi(sql)
+        exe = mysql_exe()
+        if exe is None:
+            return None
+        cmd = mysql_args(exe) + ["-N", "-e", f"USE {database}; " + sql]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=20)
+            if r.returncode == 0:
+                return (r.stdout or "").strip()
+        except Exception:
+            pass
+        return None
+
+    got = _query()
     if sql.lstrip()[:6].upper() != "SELECT":
         return got
     for _ in range(2):
         if got != "":
             break
         _time.sleep(0.25)
-        got = db_multi(sql)
+        got = _query()
     return got
 
 
