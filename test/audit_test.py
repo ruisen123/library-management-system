@@ -68,36 +68,6 @@ def check(name, cond, detail=""):
         print("  [FAIL] " + name + "  " + str(detail))
 
 
-def db_one(sql):
-    """标量查询：对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（2026-12-16 加固）。
-
-    仅对 SELECT 重试；INSERT/UPDATE/DELETE 等写语句直接返回一次执行结果（避免重复写入）。
-    """
-    import time as _time
-    got = _db_one_raw(sql)
-    if sql.lstrip()[:6].upper() != "SELECT":
-        return got
-    for _ in range(2):
-        if got != "":
-            break
-        _time.sleep(0.25)
-        got = _db_one_raw(sql)
-    return got
-
-
-def _db_one_raw(sql):
-    """直查数据库返回单值；mysql 不可用返回 None。"""
-    for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
-        try:
-            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-B", "-e", "USE " + DB_NAME + "; " + sql],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
-            if r.returncode == 0:
-                return r.stdout.strip()
-        except Exception:
-            continue
-    return None
-
-
 def db_exec(sql):
     """执行写语句（仅用于测试注入/恢复/清理）；返回是否成功。"""
     for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
@@ -115,7 +85,7 @@ def baseline_check():
               "borrow_record": 8, "fine_record": 3, "notice": 3, "operation_log": 3}
     bad = []
     for table, want in expect.items():
-        got = db_one("SELECT COUNT(*) FROM " + table + ";")
+        got = C.db_one("SELECT COUNT(*) FROM " + table + ";")
         if got is None:
             print("  [SKIP] mysql 不可用，跳过种子基线校验")
             return
@@ -187,14 +157,14 @@ at = (req("POST", "/auth/login", body={"username": "admin", "password": "123456"
 lt = (req("POST", "/auth/login", body={"username": "librarian01", "password": "123456"}).get("data") or {}).get("token")
 rt = (req("POST", "/auth/login", body={"username": "reader001", "password": "123456"}).get("data") or {}).get("token")
 
-max_log_id = db_one("SELECT COALESCE(MAX(id),0) FROM operation_log;") or "0"
+max_log_id = C.db_one("SELECT COALESCE(MAX(id),0) FROM operation_log;") or "0"
 before_counts = {}
 before_checksums = {}
 for t in BUSINESS_TABLES:
-    before_counts[t] = db_one("SELECT COUNT(*) FROM " + t + ";")
+    before_counts[t] = C.db_one("SELECT COUNT(*) FROM " + t + ";")
     # 2026-10-24（D2-03）：逐表 CHECKSUM——"行数不变但行内值被改"的写操作才算检得出
-    before_checksums[t] = db_one("CHECKSUM TABLE " + t + ";")
-book1_stock_before = db_one("SELECT stock FROM book WHERE id=1;")
+    before_checksums[t] = C.db_one("CHECKSUM TABLE " + t + ";")
+book1_stock_before = C.db_one("SELECT stock FROM book WHERE id=1;")
 
 # 2026-10-24（D2-12）：记录"实际注入过的 book.id 集合"，finally 只按该集合回滚，
 # 不再对固定 6 本各 +1（原写法只注入 id=1 却给 1,2,3,4,5,6 加库存 → 单独跑留脏数据）
@@ -235,15 +205,15 @@ try:
     print("\n[4] 只读性（不得改动业务数据）")
     changed = []
     for t in BUSINESS_TABLES:
-        now_ck = db_one("CHECKSUM TABLE " + t + ";")
-        now_cnt = db_one("SELECT COUNT(*) FROM " + t + ";")
+        now_ck = C.db_one("CHECKSUM TABLE " + t + ";")
+        now_cnt = C.db_one("SELECT COUNT(*) FROM " + t + ";")
         if (now_ck is None or now_cnt is None or before_checksums[t] is None
                 or before_counts[t] is None
                 or now_ck != before_checksums[t] or now_cnt != before_counts[t]):
             changed.append(t + ":" + str(before_checksums[t]) + "->" + str(now_ck)
                            + " 行数 " + str(before_counts[t]) + "->" + str(now_cnt))
     check("巡检未改动 7 张业务表（逐表 CHECKSUM + 行数比对，含行内值变化）", not changed, changed)
-    stock_now = db_one("SELECT stock FROM book WHERE id=1;")
+    stock_now = C.db_one("SELECT stock FROM book WHERE id=1;")
     check("巡检未改动图书库存值", stock_now is not None and stock_now == book1_stock_before)
 
     # ---------- 5. 口径一致（机制化防漂移）----------
@@ -295,7 +265,7 @@ try:
 
     # ---------- 8. 审计留痕 ----------
     print("\n[8] 巡检动作留痕（不落库报告本体）")
-    logs = db_one("SELECT COUNT(*) FROM operation_log WHERE operation='DATA_AUDIT';")
+    logs = C.db_one("SELECT COUNT(*) FROM operation_log WHERE operation='DATA_AUDIT';")
     check("巡检产生 DATA_AUDIT 审计日志", logs is not None and int(logs) > 0, logs)
 
 finally:
@@ -306,8 +276,8 @@ finally:
         print("  [INFO] 注入已按实际 id 集合回滚：" + ids_sql)
         injected_ids.clear()
     db_exec("DELETE FROM operation_log WHERE operation='DATA_AUDIT' AND id > " + str(max_log_id) + ";")
-    after_ck = db_one("CHECKSUM TABLE book;")
-    stock_after = db_one("SELECT stock FROM book WHERE id=1;")
+    after_ck = C.db_one("CHECKSUM TABLE book;")
+    stock_after = C.db_one("SELECT stock FROM book WHERE id=1;")
     if stock_after != book1_stock_before:
         FAIL += 1
         print("  [FAIL] book 表 id=1 库存未复原：%s → %s，请检查" % (book1_stock_before, stock_after))

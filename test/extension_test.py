@@ -29,6 +29,8 @@ import time
 import urllib.error
 import urllib.request
 
+import _common as C
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JAR = os.path.join(ROOT, "backend", "target", "libms-backend-1.0.0.jar")
 SEED = os.path.join(ROOT, "docs", "04_数据库设计.sql")
@@ -62,38 +64,6 @@ def mysql_args(exe):
     if DB_PORT:
         args += ["-P", DB_PORT]
     return args
-
-
-def db_one(sql, database=DB_TMP):
-    """标量查询：对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（2026-12-16 加固）。
-
-    仅对 SELECT 重试；INSERT/UPDATE/DELETE 等写语句直接返回一次执行结果（避免重复写入）。
-    """
-    import time as _time
-    got = _db_one_raw(sql, database)
-    if sql.lstrip()[:6].upper() != "SELECT":
-        return got
-    for _ in range(2):
-        if got != "":
-            break
-        _time.sleep(0.25)
-        got = _db_one_raw(sql, database)
-    return got
-
-
-def _db_one_raw(sql, database=DB_TMP):
-    exe = mysql_exe()
-    if exe is None:
-        return None
-    try:
-        r = subprocess.run(mysql_args(exe) + ["-N", "-e", f"USE {database}; " + sql],
-                           capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=20)
-        if r.returncode == 0:
-            return r.stdout.strip()
-    except Exception:
-        pass
-    return None
 
 
 def req(method, path, token=None, body=None):
@@ -169,7 +139,8 @@ def prepare_temp_db():
                            input=sql.encode("utf-8"), capture_output=True, timeout=120)
         if r.returncode != 0:
             return False, "临时库种子导入失败：" + (r.stderr or b"").decode("utf-8", "replace")[:200]
-        tbls = db_one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE();")
+        tbls = C.db_one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE();",
+                        database=DB_TMP)
         if tbls != "10":
             return False, f"临时库表数异常（期望 10，实际 {tbls}）"
         return True, f"临时库 {DB_TMP} 就绪（10 表；library_db 不受影响）"
@@ -237,7 +208,7 @@ def main():
                   "borrow_record": 8, "fine_record": 3, "notice": 3, "operation_log": 3}
         bad = []
         for table, want in expect.items():
-            got = db_one(f"SELECT COUNT(*) FROM {table};")
+            got = C.db_one(f"SELECT COUNT(*) FROM {table};", database=DB_TMP)
             if got is None:
                 print("  [SKIP] mysql 不可用，跳过种子基线校验")
                 break
@@ -302,11 +273,13 @@ def main():
         reader_no = user.get("readerNo") or ""
         check("1.4 系统自动分配读者证号（R+年份+6位序号）",
               bool(re.fullmatch(r"R\d{4}\d{6}", reader_no)), f"readerNo={reader_no}")
-        pwd_db = db_one(f"SELECT password FROM sys_user WHERE username='{reg_user}' AND deleted=0;")
+        pwd_db = C.db_one(f"SELECT password FROM sys_user WHERE username='{reg_user}' AND deleted=0;",
+                          database=DB_TMP)
         check("1.5 密码以 BCrypt 密文入库（非明文）",
               pwd_db is not None and pwd_db.startswith("$2"), str(pwd_db)[:12])
         check("1.6 注册写入审计（REGISTER）",
-              db_one(f"SELECT COUNT(*) FROM operation_log WHERE operation='REGISTER' AND user_id={user.get('id')};") == "1")
+              C.db_one(f"SELECT COUNT(*) FROM operation_log WHERE operation='REGISTER' AND user_id={user.get('id')};",
+                       database=DB_TMP) == "1")
         _c, b = req("POST", "/auth/login", body={"username": reg_user, "password": "abc12345"})
         check("1.7 注册后可用新口令登录", b.get("code") == 200, str(b.get("msg"))[:40])
 
@@ -341,34 +314,35 @@ def main():
         if inject_id:
             created_users.append(inject_id)
         check("2.6 请求体注入 role=ADMIN 被忽略（落库仍 READER）",
-              b.get("code") == 200 and db_one(f"SELECT role FROM sys_user WHERE id={inject_id};") == "READER",
-              f"code={b.get('code')} dbrole={db_one(f'SELECT role FROM sys_user WHERE id={inject_id};')}")
+              b.get("code") == 200 and C.db_one(f"SELECT role FROM sys_user WHERE id={inject_id};",
+                                                database=DB_TMP) == "READER",
+              f"code={b.get('code')} dbrole={C.db_one(f'SELECT role FROM sys_user WHERE id={inject_id};', database=DB_TMP)}")
 
         # ============ [3] 续借欠费联动 ============
         print("\n[3] 续借欠费联动（临时读者/图书/罚金，测后清理）")
         book_body = {"isbn": "978" + suffix + "0001", "title": "续借联动测试书", "author": "测试",
                      "categoryId": 1, "publisherId": 1, "totalStock": 1, "stock": 1}
         _c, b = req("POST", "/books", token=lt, body=book_body)
-        book_id = db_one(f"SELECT id FROM book WHERE isbn='{book_body['isbn']}' AND deleted=0;")
+        book_id = C.db_one(f"SELECT id FROM book WHERE isbn='{book_body['isbn']}' AND deleted=0;", database=DB_TMP)
         temp_uid = user.get("id") if user else None
         _c, b = req("POST", "/borrow", token=lt, body={"userId": temp_uid, "bookId": int(book_id)})
         record_id = (b.get("data") or {}).get("id") if b.get("code") == 200 else None
         check("3.1 注册读者可立即借书（额度/状态正常）", b.get("code") == 200 and record_id is not None, str(b.get("msg"))[:40])
         if record_id:
             # 直接造一笔未缴罚金（模拟馆员线下已登记但读者未缴）
-            db_one(f"INSERT INTO fine_record(user_id, borrow_id, amount, type, status, remark) "
-                   f"VALUES({temp_uid}, {record_id}, 0.50, 1, 1, '续借联动测试');")
+            C.db_one(f"INSERT INTO fine_record(user_id, borrow_id, amount, type, status, remark) "
+                     f"VALUES({temp_uid}, {record_id}, 0.50, 1, 1, '续借联动测试');", database=DB_TMP)
             _c, b = req("POST", "/renew", token=lt, body={"recordId": int(record_id)})
             check("3.2 有未缴罚金时续借被拒", b.get("code") == 500 and "罚金" in str(b.get("msg")), str(b.get("msg"))[:40])
-            fine_id = db_one(f"SELECT id FROM fine_record WHERE borrow_id={record_id} AND status=1;")
+            fine_id = C.db_one(f"SELECT id FROM fine_record WHERE borrow_id={record_id} AND status=1;", database=DB_TMP)
             _c, b = req("PUT", f"/fines/{fine_id}/pay", token=lt)
             check("3.3 缴清罚金", b.get("code") == 200, str(b.get("msg"))[:40])
             _c, b = req("POST", "/renew", token=lt, body={"recordId": int(record_id)})
             check("3.4 缴清后同一记录可续借", b.get("code") == 200, str(b.get("msg"))[:40])
             req("POST", "/return", token=lt, body={"recordId": int(record_id)})
             # 清理：先删罚金（已缴）与借阅流水，再删书/读者，避免外键与护栏阻挡
-            db_one(f"DELETE FROM fine_record WHERE borrow_id={record_id};")
-            db_one(f"DELETE FROM borrow_record WHERE id={record_id};")
+            C.db_one(f"DELETE FROM fine_record WHERE borrow_id={record_id};", database=DB_TMP)
+            C.db_one(f"DELETE FROM borrow_record WHERE id={record_id};", database=DB_TMP)
             req("DELETE", f"/books/{book_id}", token=lt)
             req("DELETE", f"/users/{temp_uid}", token=at)
             created_users.remove(temp_uid)
@@ -398,8 +372,9 @@ def main():
         for uid in [u for u in created_users if u]:
             req("DELETE", f"/users/{uid}", token=at)
         # 清理判据必须覆盖 [0] 段探测账号（probe<suffix>）；
-        left = db_one("SELECT COUNT(*) FROM sys_user WHERE deleted=0 AND ("
-                      "username LIKE 'reg%{s}%' OR username LIKE 'probe{s}%');".format(s=suffix))
+        left = C.db_one("SELECT COUNT(*) FROM sys_user WHERE deleted=0 AND ("
+                        "username LIKE 'reg%{s}%' OR username LIKE 'probe{s}%');".format(s=suffix),
+                        database=DB_TMP)
         check("5.1 临时注册账号已删除（逻辑删除后不再可见）", left == "0", f"left={left}")
 
         print("\n" + "=" * 72)

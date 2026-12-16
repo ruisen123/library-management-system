@@ -6,17 +6,15 @@ LibMS 后端接口冒烟测试（真实运行验证）
 """
 import datetime
 import json
-import os
-import subprocess
 import sys
 import urllib.request
 import urllib.error
 
+from _common import db_one
+
 BASE = "http://localhost:8080"
 PASS = 0
 FAIL = 0
-DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")  # 可用环境变量覆盖（默认本地测试口令，见运行手册）
-DB_NAME = os.environ.get("LIBMS_TEST_DB", "library_db_test")  # 测试库名由 LIBMS_TEST_DB 指定（专用库，不碰 library_db）
 
 
 def req(method, path, token=None, body=None):
@@ -43,37 +41,6 @@ def check(name, cond, detail=""):
     else:
         FAIL += 1
         print(f"  [FAIL] {name}  {detail}")
-
-
-def db_one(sql):
-    """标量查询：对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（2026-12-16 加固）。
-
-    仅对 SELECT 重试；INSERT/UPDATE/DELETE 等写语句直接返回一次执行结果（避免重复写入）。
-    """
-    import time as _time
-    got = _db_one_raw(sql)
-    if sql.lstrip()[:6].upper() != "SELECT":
-        return got
-    for _ in range(2):
-        if got != "":
-            break
-        _time.sleep(0.25)
-        got = _db_one_raw(sql)
-    return got
-
-
-def _db_one_raw(sql):
-    """直查数据库返回单值；mysql 不可用返回 None（仅用于种子基线校验，M-4）。"""
-    for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
-        try:
-            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE " + DB_NAME + "; " + sql],
-                               capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=15)
-            if r.returncode == 0:
-                return r.stdout.strip()
-        except Exception:
-            continue
-    return None
 
 
 def baseline_check():
