@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint src --ext .vue,.js --fix",
+    "lint:check": "eslint src --ext .vue,.js",
     "format": "prettier --write \"src/**/*.{vue,js,css}\""
   },
   "dependencies": {

@@ -8,8 +8,8 @@
     python test/run_all.py --list             # 列出套件清单
 
 行为：
-    1. 预检（mysql / 后端 8080 / 可选前端 5173）；不满足时给出明确指引并退出码 2
-    2. 每个套件运行前自动重置种子（DROP+CREATE+导入 docs/04）——不再依赖人工纪律
+    1. 预检（LIBMS_TEST_DB 护栏 / mysql / 后端 8080 / 可选前端 5173）；不满足时给出明确指引并退出码 2
+    2. 每个套件运行前自动重置种子（DROP+CREATE+导入 docs/04，受 LIBMS_TEST_DB 护栏约束）——不再依赖人工纪律
     3. 逐套件执行、解析"通过/失败"计数、记录耗时与尾部输出（含全部 [FAIL]/[SKIP] 行）
     4. 汇总打印 + 报告落盘 test/artifacts/audit_YYYYMMDD_HHMMSS.md（报告头含代码指纹）
     5. 任何套件失败（含主口径或专项）→ 退出码 1；全绿 → 0；环境缺失 → 2
@@ -29,6 +29,14 @@ import re
 import subprocess
 import sys
 import time
+
+# Windows 控制台/管道默认编码（GBK）无法编码 ✓/✗ 等符号：改用转义替换而不是抛 UnicodeEncodeError，
+# 否则预检失败时会在打印提示处崩溃、看不到真正原因（2026-12-16 实测）。
+try:
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+except Exception:
+    pass
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _common as C  # noqa: E402
@@ -60,19 +68,9 @@ BACKEND_SUITES = [
     ("recommended_test", "test/recommended_test.py", "py", 40),
     # 2026-10-23 推荐项：站内通知（扫描/事件/已读/越权/分页；结尾恢复种子）
     ("notification_test", "test/notification_test.py", "py", 36),
-    # 本套件会占满进程内注册限流窗口（8 次 /auth/register > maxPerIp=5），必须排在全部后端套件最后；
-    # 重复跑全量前请重启后端（限流计数在内存中），否则 [0] 探测会被上一轮额度拦截。
-    # 2026-12-08 实测：全量跑到本套件时若后端已累计消耗过额度，它会整段 FAIL
-    #   （首条失败即「注册过于频繁，请 60 分钟后再试」，其余 9 条全由此派生）。
-    #   2026-12-09 起的表现已改为：套件以退出码 2 报「环境阻塞」，run_all 显式标出、
-    #   不计失败也不冒充验证过（见 run_suite 的 blocked 分支）——不再产生一串假红。
-    # 判定方法：重启后端后单跑 `python test/run_all.py --suite extension_test` 应为 19/19 PASS
-    #   （2026-12-08 / 12-09 两次实测确认）。属环境因素，非代码缺陷。
-    # ⚠ 2026-12-09 试过「删掉 [4] 段让套件可反复跑」——实测无效已回滚：
-    #   删段只把注册调用从 12 次降到 8 次，仍 > 5；删后首跑 18/18 PASS，
-    #   不重启后端再跑第二次照样阻塞。详见 extension_test.py 文件头，勿再走这条弯路。
-    # 若要根治：调 APP_REGISTER_MAX_PER_IP 启动后端（但 [4] 段验限流失效），
-    #   或把限流计数改为可清空（要动安全逻辑）。两者收益均不足，未采纳。
+    # extension_test（2026-12-16 起自包含）：自己起随机端口的临时后端 + 临时库 library_db_exttest，
+    #   不再占用共享后端 8080 的注册限流窗口 → 与套件顺序无关、可重复运行、无需重启后端。
+    #   若将来被改回共享后端，套件仍会以退出码 2 + [ENV-BLOCKED] 报告限流额度耗尽，由 blocked 分支识别。
     ("extension_test", "test/extension_test.py", "py", 19),
 ]
 BROWSER_SUITES = [
@@ -336,6 +334,10 @@ def main():
 
     # ---------- 预检 ----------
     problems = []
+    if C.test_db_guard()[0] is None:
+        problems.append("未显式声明测试库：回归会 DROP 并重建数据库，必须先设置环境变量 "
+                        "LIBMS_TEST_DB=library_db（PowerShell: $env:LIBMS_TEST_DB='library_db'；"
+                        "bash: export LIBMS_TEST_DB=library_db）")
     if C.mysql_exe() is None:
         problems.append("未找到 mysql 客户端（候选：mysql / C:\\Program Files\\MySQL\\...\\mysql.exe）")
     if not C.backend_ready():

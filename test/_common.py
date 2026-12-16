@@ -11,6 +11,7 @@
 所有外部程序按"命令名 → 本机绝对路径"双候选探测，找不到返回 None 而非崩溃。
 """
 import os
+import re
 import subprocess
 import sys
 import urllib.request
@@ -18,7 +19,10 @@ import urllib.request
 # ---------- 路径与环境 ----------
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 仓库根（test/ 的上级）
 SEED_SQL = os.path.join(PROJECT_ROOT, "docs", "04_数据库设计.sql")
-DB_NAME = "library_db"
+# 回归测试会 DROP 并重建数据库，必须由调用方显式声明 LIBMS_TEST_DB=<库名> 才允许执行
+# （见 reset_seed 护栏）。未声明时 DB_NAME 仍取默认值，只影响只读查询，不会触发任何 DROP。
+_TEST_DB_ENV = os.environ.get("LIBMS_TEST_DB", "").strip()
+DB_NAME = _TEST_DB_ENV or "library_db"
 DB_USER = "root"
 DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")  # 可用环境变量覆盖（默认本地测试口令，见运行手册）
 DB_HOST = os.environ.get("LIBMS_DB_HOST", "").strip()  # 留空=沿用 mysql 客户端默认（本机 socket/localhost）
@@ -114,8 +118,32 @@ def db_one(sql):
     return db_multi(sql)
 
 
+def test_db_guard():
+    """reset_seed 的前置护栏：返回 (允许重置的库名, 拒绝原因)。
+
+    只有显式设置环境变量 LIBMS_TEST_DB=<库名> 时才允许 DROP/重建该库；
+    未设置或库名非法一律拒绝（不执行任何 DDL/DML），避免误跑回归把开发库清空。
+    """
+    name = os.environ.get("LIBMS_TEST_DB", "").strip()
+    if not name:
+        return None, ("未显式声明测试库：拒绝 DROP/重建。若确认要重置，请先设置环境变量 "
+                      "LIBMS_TEST_DB=library_db（PowerShell: $env:LIBMS_TEST_DB='library_db'；"
+                      "bash: export LIBMS_TEST_DB=library_db）后重试")
+    if not re.fullmatch(r"[A-Za-z0-9_]+", name):
+        return None, f"LIBMS_TEST_DB 非法（只允许字母/数字/下划线）：{name!r}"
+    return name, ""
+
+
 def reset_seed():
-    """重置数据库种子（DROP + CREATE + 导入 docs/04）。返回 (ok, 说明)。"""
+    """重置测试库种子（DROP + CREATE + 导入 docs/04）。返回 (ok, 说明)。
+
+    护栏：必须显式设置 LIBMS_TEST_DB=<库名>，否则直接拒绝，不碰任何数据库。
+    导入前把种子脚本里写死的 library_db 替换为 LIBMS_TEST_DB 指定的库名，
+    使种子脚本的 CREATE DATABASE / USE 也指向同一个测试库。
+    """
+    target, why = test_db_guard()
+    if target is None:
+        return False, why
     exe = mysql_exe()
     if exe is None:
         return False, "未找到 mysql 客户端"
@@ -123,16 +151,17 @@ def reset_seed():
         return False, f"种子文件不存在：{SEED_SQL}"
     try:
         prep = subprocess.run(mysql_args(exe) + ["--default-character-set=utf8mb4",
-                               "-e", f"DROP DATABASE IF EXISTS {DB_NAME}; "
-                                     f"CREATE DATABASE {DB_NAME} DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"],
+                               "-e", f"DROP DATABASE IF EXISTS `{target}`; "
+                                     f"CREATE DATABASE `{target}` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"],
                               capture_output=True, timeout=60)
         if prep.returncode != 0:
             return False, "重建数据库失败：" + (prep.stderr or b"").decode("utf-8", "replace")[:200]
-        with open(SEED_SQL, "rb") as f:
-            r = subprocess.run(mysql_args(exe) + ["--default-character-set=utf8mb4", DB_NAME],
-                               stdin=f, capture_output=True, timeout=120)
+        with open(SEED_SQL, encoding="utf-8") as f:
+            sql = f.read().replace("library_db", target)
+        r = subprocess.run(mysql_args(exe) + ["--default-character-set=utf8mb4", target],
+                           input=sql.encode("utf-8"), capture_output=True, timeout=120)
         if r.returncode != 0:
-            return False, "种子导入失败（退出码非 0）"
+            return False, "种子导入失败（退出码非 0）：" + (r.stderr or b"").decode("utf-8", "replace")[:200]
         return True, "种子已重置"
     except Exception as e:
         return False, f"种子重置异常：{e}"
