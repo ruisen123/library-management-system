@@ -14,8 +14,9 @@ jobs:
     services:
       # JUnit 集成测试（BorrowServiceIntegrationTest 等）需要真实 MySQL：
       # 测试自己建库/重置种子到 library_db_junit，不触碰 library_db
+      # 2026-12-17：Docker Hub 对 GitHub runner 匿名拉取限流（429），改用 AWS ECR Public 的 Docker 官方镜像镜像源
       mysql:
-        image: mysql:8.0
+        image: public.ecr.aws/docker/library/mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: '123456'
         ports:
@@ -70,8 +71,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
+      # 2026-12-17：同上，避开 Docker Hub 429（镜像名与官方 mysql:8.0 同源）
       mysql:
-        image: mysql:8.0
+        image: public.ecr.aws/docker/library/mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: '123456'
           # 回归只操作专用测试库 library_db_test，绝不指向开发/演示库 library_db
