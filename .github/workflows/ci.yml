@@ -34,10 +34,10 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: 安装 Node 20
+      - name: 安装 Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: 后端单元测试并打包（JUnit 5，含核心服务集成测试）
@@ -100,10 +100,10 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: 安装 Node 20
+      - name: 安装 Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: 安装 MySQL 客户端
         # ubuntu-latest 镜像滚动升级会导致默认包名漂移：多候选回退安装，最后显式校验 mysql --version
         run: |

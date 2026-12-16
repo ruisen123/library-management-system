@@ -1,7 +1,7 @@
 # LibMS 前端镜像（多阶段：Vite 构建 → Nginx 托管 + 反向代理 /api）
 # 构建上下文 = frontend/，见 deploy/docker/docker-compose.yml
 
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci
