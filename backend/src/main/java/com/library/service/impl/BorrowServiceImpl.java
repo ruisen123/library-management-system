@@ -11,6 +11,7 @@ import com.library.common.constant.FineConstant;
 import com.library.common.constant.NotificationConstant;
 import com.library.common.constant.RoleConstant;
 import com.library.common.exception.BusinessException;
+import com.library.config.RuleProperties;
 import com.library.entity.Book;
 import com.library.entity.BorrowRecord;
 import com.library.entity.FineRecord;
@@ -62,6 +63,7 @@ public class BorrowServiceImpl implements BorrowService {
     private final ReservationService reservationService;
     private final ReaderPolicyService readerPolicyService;
     private final ApplicationEventPublisher eventPublisher;
+    private final RuleProperties ruleProperties;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -132,7 +134,7 @@ public class BorrowServiceImpl implements BorrowService {
         record.setBookId(bookId);
         LocalDate today = LocalDate.now();
         record.setBorrowDate(today);
-        record.setDueDate(today.plusDays(FineConstant.BORROW_DAYS));
+        record.setDueDate(today.plusDays(ruleProperties.getBorrowDays()));
         record.setStatus(BorrowStatusConstant.BORROWING);
         record.setRenewCount(0);
         borrowRecordMapper.insert(record);
@@ -200,7 +202,7 @@ public class BorrowServiceImpl implements BorrowService {
         if (days > 0) {
             // 金额固定两位小数（与库内 DECIMAL(10,2)、前端展示口径一致）
             BigDecimal amount = BigDecimal.valueOf(days)
-                    .multiply(BigDecimal.valueOf(FineConstant.FINE_PER_DAY))
+                    .multiply(BigDecimal.valueOf(ruleProperties.getFinePerDay()))
                     .setScale(2, RoundingMode.HALF_UP);
             FineRecord fine = new FineRecord();
             fine.setUserId(record.getUserId());
@@ -208,7 +210,7 @@ public class BorrowServiceImpl implements BorrowService {
             fine.setAmount(amount);
             fine.setType(FineConstant.TYPE_OVERDUE);
             fine.setStatus(FineConstant.STATUS_UNPAID);
-            fine.setRemark("逾期" + days + "天 × " + FineConstant.FINE_PER_DAY + "元/天");
+            fine.setRemark("逾期" + days + "天 × " + ruleProperties.getFinePerDay() + "元/天");
             fineRecordMapper.insert(fine);
             // 罚金生成即时通知（AFTER_COMMIT 落库；失败由扫描按 dedup_key 补齐）
             Book finedBook = bookMapper.selectById(record.getBookId());
@@ -271,11 +273,11 @@ public class BorrowServiceImpl implements BorrowService {
                 .eq(BorrowRecord::getId, recordId)
                 .eq(BorrowRecord::getStatus, BorrowStatusConstant.BORROWING)
                 .lt(BorrowRecord::getRenewCount, 1)
-                .setSql("due_date = DATE_ADD(due_date, INTERVAL " + FineConstant.RENEW_DAYS + " DAY), renew_count = 1"));
+                .setSql("due_date = DATE_ADD(due_date, INTERVAL " + ruleProperties.getRenewDays() + " DAY), renew_count = 1"));
         if (rows == 0) {
             throw new BusinessException("续借失败，请刷新后重试");
         }
-        record.setDueDate(record.getDueDate().plusDays(FineConstant.RENEW_DAYS));
+        record.setDueDate(record.getDueDate().plusDays(ruleProperties.getRenewDays()));
         record.setRenewCount(1);
         // 回填展示字段（与借书/还书口径一致），并供审计文案使用（M22-1）
         fillNames(List.of(record));

@@ -12,6 +12,7 @@ import com.library.common.constant.ReservationConstant;
 import com.library.common.constant.ReservationStatusConstant;
 import com.library.common.constant.RoleConstant;
 import com.library.common.exception.BusinessException;
+import com.library.config.RuleProperties;
 import com.library.entity.Book;
 import com.library.entity.BorrowRecord;
 import com.library.entity.Reservation;
@@ -69,6 +70,7 @@ public class ReservationServiceImpl implements ReservationService {
     private final ReaderPolicyService readerPolicyService;
     private final ApplicationEventPublisher eventPublisher;
     private final PlatformTransactionManager transactionManager;
+    private final RuleProperties ruleProperties;
 
     /** 预约过期回收互斥（与通知扫描同款，见 expireOverdue）：定时任务与手动触发并发时只放行一个 */
     private final AtomicBoolean expiring = new AtomicBoolean(false);
@@ -146,7 +148,7 @@ public class ReservationServiceImpl implements ReservationService {
             LocalDateTime now = LocalDateTime.now();
             reservation.setStatus(ReservationStatusConstant.READY);
             reservation.setReadyTime(now);
-            reservation.setExpireTime(now.plusDays(ReservationConstant.READY_HOLD_DAYS));
+            reservation.setExpireTime(now.plusDays(ruleProperties.getReadyHoldDays()));
         } else {
             reservation.setStatus(ReservationStatusConstant.WAITING);
         }
@@ -528,7 +530,7 @@ public class ReservationServiceImpl implements ReservationService {
                     .eq(Reservation::getStatus, ReservationStatusConstant.WAITING)
                     .set(Reservation::getStatus, ReservationStatusConstant.READY)
                     .set(Reservation::getReadyTime, now)
-                    .set(Reservation::getExpireTime, now.plusDays(ReservationConstant.READY_HOLD_DAYS)));
+                    .set(Reservation::getExpireTime, now.plusDays(ruleProperties.getReadyHoldDays())));
             if (rows == 0) {
                 // 状态被并发事务修改：快照仍会看到旧行，继续循环只会空转，必须立即结束。
                 // 下一次触发（新事务快照）会从最新状态继续顺延。
@@ -540,7 +542,7 @@ public class ReservationServiceImpl implements ReservationService {
             eventPublisher.publishEvent(new NotificationEvent(head.getUserId(),
                     NotificationConstant.TYPE_RESERVATION_READY, "预约到书提醒",
                     "您预约的《" + book.getTitle() + "》已到馆，请于 "
-                            + now.plusDays(ReservationConstant.READY_HOLD_DAYS).toLocalDate()
+                            + now.plusDays(ruleProperties.getReadyHoldDays()).toLocalDate()
                             + " 前到馆取书，逾期名额将顺延给下一位读者。",
                     NotificationConstant.BIZ_RESERVATION, head.getId(), "READY:" + head.getId()));
             // 继续循环：若有多本可借副本，可同时满足多位队首
