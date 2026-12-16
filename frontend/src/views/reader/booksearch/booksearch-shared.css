@@ -1,0 +1,9 @@
+/* 找书页跨子组件共用的样式（BookGrid 与 BookDetailDialog 都用到 .tag-cat） */
+.tag-cat {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--libms-radius-control);
+  font-size: 11px;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
