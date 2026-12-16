@@ -41,7 +41,7 @@ LibMS 是一个个人开源项目（源自个人毕业设计）：**欢迎 Issue
 3. **空值只用 `null`**：可空+唯一字段用 `StrUtil.isBlank(x) ? null : x`（生成列唯一索引依赖，不能写 `""`）。
 4. 新增/修改端点显式重置 `deleted/createTime/updateTime`（逻辑删除/时间由业务代码控制）。
 5. 统计 SQL 的“今天”由 Java 传基准日期（别用 MySQL `CURDATE()`）。
-6. 规则的魔法数尽量收敛到常量/配置（当前：`FineConstant`、`ReservationConstant`；注意巡检 R8 文案/SQL 的 0.5 需同步，见 docs/17）。
+6. 规则的魔法数尽量收敛到常量/配置（5 项业务规则走 `application.yml` 的 `libms.rules.*`，巡检 R8 文案/SQL 同源；其余常量见 `FineConstant`、`ReservationConstant`，详见 docs/17）。
 7. 不允许把 `.env`、`JWT_SECRET`、真实个人数据写进代码/测试/文档；示例用占位符。
 8. **不改历史记录**：日期化的变更记录、既有版本口径不重写；只更新“当前状态”与新增说明。
 9. 不要提交 `node_modules/`、`target/`、`dist/`、`.env`、`test/artifacts/` 下生成的报告（已在 `.gitignore` 内；只保留 README）。
@@ -56,7 +56,7 @@ LibMS 是一个个人开源项目（源自个人毕业设计）：**欢迎 Issue
 
 - [ ] 改动目的与影响面（接口/表/前端/配置/文档）
 - [ ] 行为是否变化；若变化，有无迁移说明/文档同步
-- [ ] 跑过的测试与结果（如：`mvn -B test` 73/73；`npm run lint:check` 0/0；`npm run test:unit` 19/19；`npm run build` 通过；全量 20/20 612 + 专项 4/4 65、0 SKIP）
+- [ ] 跑过的测试与结果（如：`mvn -B test` 81/81；`npm run lint:check` 0/0；`npm run test:unit` 19/19；`npm run build` 通过；全量 20/20 612 + 专项 4/4 65、0 SKIP）
 - [ ] 文档：改了规则→docs/17；改了扩展点/新模块→docs/21/docs/16；改了结构期望→`test/ci_structure_check.py`
 - [ ] 没有提交密钥/`.env`/真实个人信息
 - [ ] 提交了 `test/artifacts/` 下生成文件之外的多余产物？请删掉（运行时生成物不入库）

@@ -10,7 +10,7 @@ test/
 ├── _common.py          # 公共工具：HTTP 请求、check、db_one/db_exec、种子基线、test_db_guard（必须 LIBMS_TEST_DB）
 ├── *_test.py           # Python 黑盒套件（接口 / 边界 / 安全 / 分页 / 巡检 / 预约 / 导入导出 / 通知 / 扩展…）
 ├── browser/            # Playwright 浏览器测试（browser_e2e / refresh / extension / recommended / ui_consistency 等）
-├── perf/               # 可选性能脚本（bench_api.py、bench_audit_rules.py、verify_audit_rules.py）
+├── perf/               # 可选性能脚本（bench_api.py、bench_audit_rules.py、verify_audit_rules.py；压测造数/runner：seed_perf.py、run_perf.py、perf_common.py）
 ├── fixtures/           # 巡检规则口径表（audit_test 逐字校对用）
 ├── mail/               # 邮件通道集成测试（独立后端 + 临时库 + 假 SMTP，单列）
 └── artifacts/          # 运行时生成的报告/导出物（不入库；见 artifacts/README.md）
@@ -22,7 +22,7 @@ test/
 # 前端
 cd frontend && npm run lint:check && npm run test:unit && npm run build
 
-# 后端测试（73 项；集成测试用独立库 library_db_junit，需本机 MySQL）
+# 后端测试（81 项；集成测试用独立库 library_db_junit，需本机 MySQL）
 cd backend && mvn -B test
 
 # 全量回归（20 套件 612 项 + 专项 4/4 65 项；需要后端连 library_db_test、前端 5173）
