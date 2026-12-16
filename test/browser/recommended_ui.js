@@ -185,11 +185,17 @@ const LOGIN_TID = {
   await page.screenshot({ path: path.join(SHOT_DIR, '04_消息中心.png') });
 
   await page.click('[data-testid="notification-read-all"]');
-  // F-3：等全部已读完成（「未读 0」且按钮置灰；原固定 1500ms）
+  // F-3：等全部已读完成（「未读 0」+ 按钮置灰 + 顶栏红点 leave transition 结束/不可见；原固定 1500ms）
   await waitFor(page, () => {
     const btn = document.querySelector('[data-testid="notification-read-all"]');
     const unread = document.querySelector('.notify-unread');
-    return !!btn && btn.disabled && !!unread && (unread.textContent || '').trim() === '未读 0';
+    const badgeRoot = document.querySelector('.notify-badge');
+    const badge = badgeRoot && badgeRoot.querySelector('.el-badge__content');
+    const badgeGone = (!badge ||
+      getComputedStyle(badge).display === 'none' ||
+      getComputedStyle(badge).visibility === 'hidden') &&
+      !/\d/.test((badgeRoot && badgeRoot.textContent || '').trim());
+    return !!btn && btn.disabled && !!unread && (unread.textContent || '').trim() === '未读 0' && badgeGone;
   }, null, { timeout: 10000 }).catch(() => {});
   const badgeAfter = ((await page.locator('.notify-badge').textContent().catch(() => '')) || '').trim();
   pass('N6 全部已读后红点消失', !/\d/.test(badgeAfter), 'badge=' + badgeAfter);
