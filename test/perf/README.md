@@ -1,14 +1,98 @@
-# test/perf —— 可选性能实测脚本
+# test/perf —— 性能工具（造数 / 压测 / 巡检规则实测）
 
-性能口径、参考环境与指标定义见 [docs/22_性能口径与压测指南.md](../../docs/22_性能口径与压测指南.md)（三档环境的系统性实测与统一 runner 在计划中；本目录目前提供以下脚本）。
+性能口径、参考环境与指标定义见 [docs/22_性能口径与压测指南.md](../../docs/22_性能口径与压测指南.md)（**三档参考环境的系统性实测仍待完成（PF-3）**；本目录只提供可复跑的工具，不承诺任意环境下的性能数字）。
 
 | 脚本 | 作用 |
 |---|---|
+| `seed_perf.py` | 压测造数：M/L 数据档批量写入专用库 `library_db_perf`（强制 `_perf` 护栏，不碰 `library_db` / `library_db_test`） |
+| `run_perf.py` | 统一压测 runner：只读接口持续并发负载（`light` / `medium` / `soak`），输出 `summary.json` + `summary.md`（环境指纹、吞吐、错误率、p50/p95/p99、soak 分段漂移）；`firstscreen` 尚未实现 |
 | `bench_audit_rules.py` | 巡检 14 项检查（10 条规则）在万级数据（1 万图书 / 5 万借阅）下的逐条 SQL 耗时；口径为规则 SQL 逐条耗时之和，不是 `/audit/run` 端到端时延 |
 | `bench_api.py` | 单次接口响应与并发容量采样（登录 / 用户列表 / 统计聚合 / 排行 / 在借记录 / 图书关键词检索等） |
 | `verify_audit_rules.py` | 巡检 14 项检查的双向验证（注入 14 类异常应全部检出、4 类合法边界应不误报），对应「14/14 检出、4/4 未误报」 |
+| `perf_common.py` | 上述脚本共用的标准库小工具（项目根定位、分位数/延迟统计、时长解析、环境指纹、结果汇总与报告渲染） |
 
-## 用法
+## 环境变量
+
+| 变量 | 说明 |
+|---|---|
+| `LIBMS_DB_PWD` | **必填**（造数脚本）：MySQL root 口令；脚本不提供默认值 |
+| `LIBMS_MYSQL` | 可选：mysql 客户端路径；缺省从 PATH 查找 |
+
+## 1. 压测造数：`seed_perf.py`
+
+只写专用库 `library_db_perf`（默认），造数后可让后端连它启动：`DB_NAME=library_db_perf`。
+
+| 档位 | 规模目标（最终表行数） |
+|---|---|
+| `M`（默认） | 5,000 图书 / 2,000 读者 / 50,000 借阅记录 / 200,000 operation_log |
+| `L` | 20,000 图书 / 5,000 读者 / 100,000 借阅记录 / 500,000 operation_log |
+| `S` | 演示种子无需造数：直接使用 `docs/04_数据库设计.sql`（6 书 / 6 用户 / 8 借阅 / 3 日志） |
+
+```powershell
+$env:LIBMS_DB_PWD = "***"                          # 必填；口令不硬编码
+python test/perf/seed_perf.py --profile M --dry-run   # 只看计划（不写库，不需要口令）
+python test/perf/seed_perf.py --profile M             # 实跑：先 DROP/CREATE library_db_perf 再重建
+python test/perf/seed_perf.py --profile L
+```
+
+- **护栏**：`--db` 默认 `library_db_perf`，**必须以 `_perf` 结尾**（只允许字母/数字/下划线），显式拒绝 `library_db` / `library_db_test`；违反护栏直接退出码 2。
+- **做法**：`DROP DATABASE IF EXISTS library_db_perf` → `CREATE DATABASE` → 导入 `docs/04_数据库设计.sql` 的建表/索引/CHECK/种子（去掉 `CREATE DATABASE` / `USE` 行）→ 用纯 SQL 数字交叉连接批量插入读者/图书/借阅记录/操作日志 → 重算 `book.stock`、`sys_user.borrowed_count`、`book.borrow_count` 保持数据自洽 → 打印 10 张表实际行数并校验 M/L 目标（不符则退出码 1）。
+- **可重复**：每次先重建 `library_db_perf`，结果与次数无关；只操作这一个 `_perf` 库。
+- **生成账号**：读者 `perf_reader_0001..`（密码 `123456`，与种子同 BCrypt 密文；证号 `PR00000001..`）；生成图书书名均含「性能测试」，ISBN 为 `9787` + 9 位序号（与种子不冲突）。
+- **失败处理**：未设 `LIBMS_DB_PWD`、找不到 `mysql`、SQL 失败或行数不符均打印原因并以非 0 退出。
+
+## 2. 统一压测：`run_perf.py`
+
+前置：后端已启动（默认 `--base-url http://127.0.0.1:8080`，**不要用前端端口 5173/8088/9088**）；数据档按需准备（S=docs/04 种子；M/L=`seed_perf.py`）。
+
+```powershell
+python test/perf/run_perf.py --profile light --env-desc "2C4G 本机" --data-profile M
+python test/perf/run_perf.py --profile medium --concurrency 40 --duration 60s --data-profile M
+python test/perf/run_perf.py --profile soak --duration 30m --env-desc "2C2G (Docker 限额模拟)" --data-profile M
+python test/perf/run_perf.py --profile light --dry-run    # 只打印计划，不联网/不写文件
+```
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--profile` | `light` | `light`（30s / 8 并发）、`medium`（60s / 40 并发）、`soak`（30m / 20 并发）、`firstscreen`（**尚未实现**，退出码 2 并提示，不产出占位数字） |
+| `--base-url` | `http://127.0.0.1:8080` | 后端地址；端口为 5173/8088/9088 时打印警告 |
+| `--duration` | 随 profile | 如 `30s` / `5m` / `1h` / `90`（无单位=秒）；soak 默认 `30m` |
+| `--concurrency` | 随 profile | 并发线程数（light=8 / medium=40 / soak=20） |
+| `--env-desc` | 空 | 环境描述（如 `2C2G (Docker 限额模拟)`），写入报告 |
+| `--out` | `<项目根>/test/artifacts/perf_<YYYYMMDD_HHMMSS>/` | 输出目录（相对路径按当前目录解析） |
+| `--data-profile` | 未声明 | `S` / `M` / `L`，仅写入报告声明数据档；**不校验数据库实际行数** |
+| `--seed` | `20261217` | 随机种子（接口选择可复现） |
+| `--relogin-interval` | `60` | 周期重新登录间隔（秒） |
+| `--dry-run` | — | 只打印负载计划（URL/并发/时长/输出路径）后退出 0，不发请求、不写文件 |
+
+**负载与口径**
+
+- **只读**：5 个只读 GET 接口按权重随机选择——`/books?page=1&size=10`（30）、`/books?page=1&size=10&keyword=性能测试`（15）、`/borrow-records?page=1&size=10`（25）、`/stats/overview`（15）、`/stats/trend`（15）；账号 `librarian01` 用于图书/借阅记录，`admin` 用于统计（与 `bench_api.py` 的角色口径一致）。
+- **不写业务数据**：不调用借书/还书/续借/预约等写接口；当前版本未实现写负载（因此没有 `--allow-writes` 开关）。
+- **登录**：预检登录 `admin` / `librarian01`（口令 `123456`，与 `docs/04` 种子一致；改过口令需改脚本 `ACCOUNTS`）；负载中每 60s 重新登录刷新令牌。登录成功会由后端写一条 `LOGIN` 审计日志，属认证路径固有行为。
+- **预检**：先登录再逐个接口探活（预检请求不计入统计）；连不上/超时/返回非 JSON/登录失败都会快速给出明确中文错误并以退出码 2 结束，不无限重试。
+- **成功判定**：HTTP 2xx 且响应 JSON `code == 200`；HTTP 非 2xx（`http_error`）、超时（`timeout`）、连接错误（`conn_error`）、非 JSON（`bad_json`）、`code != 200`（`biz_code`）、其他（`other_error`）均计为错误并分类，同时记录 HTTP 状态与业务码分布。
+- **延迟统计**：p50 / p95 / p99 / 平均 / 最大（ms），**仅统计成功请求**；分位数用最近秩法（与 `bench_api.py` 的 `pct()` 口径一致）。
+- **分段与漂移**：按相对开始时间每 60 秒一段（soak 默认 30 段）；前段=前 1/3 分钟段，后段=后 1/3 分钟段（至少各 1 段），输出 p95/平均/吞吐/错误率变化。仅呈现观测差异，不自动判定通过/失败。
+- **环境指纹**：OS/平台、CPU 逻辑核数、内存总量、Python、Node.js、JDK、MySQL 客户端、Docker 版本（尽力而为，探测失败留空不致命）；另记录 profile、并发、时长、起止时间、随机种子、`--env-desc`、数据档声明。
+
+**输出**
+
+- `summary.json`：结构化结果（`env` / `params` / `result`，含 `by_endpoint`、`segments`、`drift`、`error_types`、`http_status`、`biz_codes`、`login` 等）。
+- `summary.md`：人读摘要（结果摘要 / 按接口细分 / 错误分类 / 分段统计与漂移 / 环境指纹 / 参数与口径）。
+- 终端打印关键指标与两个报告路径；输出目录自动写入 `.gitignore`（内容 `*`），避免报告被误提交（`test/artifacts/` 为运行时产物）。
+- 预检与周期性登录不计入负载统计；`--dry-run` 不创建目录、不联网、不访问数据库。
+
+**限制（如实披露）**
+
+- 单机压测：压测客户端与被测后端可能争用同一台机器的 CPU/内存。
+- 使用标准库 `urllib`，每个请求新建 TCP 连接（未模拟浏览器 keep-alive）；吞吐为客户端观测口径。
+- 不采集服务端 CPU / 内存 / JVM 堆 / MySQL 连接数，请配合 `docker stats`、JVM 与 MySQL 监控外部观测。
+- 不校验数据库实际行数：数据档由 `--data-profile` 声明，行数请用 `seed_perf.py` 输出或 SQL 自查。
+- `firstscreen`（首屏 FCP/LCP）**尚未实现**：当前没有 `test/perf/firstscreen.js`，也不产出占位数字；首屏口径见 `docs/22` §3/§4，待后续补充。
+- Docker 限额模拟在外部做（compose 的 `cpus`/`mem_limit` 或 `docker update`），并用 `--env-desc` 标注「模拟档」。
+
+## 3. 原有脚本（`bench_audit_rules.py` / `bench_api.py` / `verify_audit_rules.py`）
 
 ```powershell
 $env:LIBMS_DB_PWD = "***"      # 必填：测试库口令（脚本不提供默认值）
@@ -16,8 +100,8 @@ python test/perf/bench_audit_rules.py --dry-run   # 只看计划，不建库
 python test/perf/bench_audit_rules.py             # 实跑（约 1-3 分钟）
 ```
 
-- `LIBMS_MYSQL` 可选，缺省从 PATH 查找 mysql；找不到会打印原因并跳过（退出码 0）。
 - `bench_audit_rules.py` 会创建并 DROP 探针库 `library_all14`，只对测试库执行；结束后删除 `test/perf/_tmp`。
-- `bench_api.py` 需要先起后端；其它环境变量与参数见脚本头部说明。
+- `bench_api.py` 需要先起后端；其它环境变量与参数见脚本头部说明（注意其灌数会写 `library_db`，仅用于演示库上的旧口径）。
+- `verify_audit_rules.py` 用法见脚本头部说明与 `docs/22` §5.1。
 - 报告输出在 `test/artifacts/`（运行时生成，不入库）；请以自己本次运行生成的报告与环境信息为准。
 - 已知历史参考：2026-10-24 在万级数据上巡检 14 项串行 SQL 约 925 ms（最慢 R1 98 ms）；这是单次样本、未记录测试机硬件，不构成任何环境下的承诺。
