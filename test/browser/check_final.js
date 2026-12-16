@@ -126,11 +126,22 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
 
   // 借书：输入读者 → 查询 → 点击行选中 → 输入书名 → 查询 → 点击行选中 → 确认借出
   // M-25 修复：读者用张三 R20260001（无罚金可成功借出；王五 R20260003 欠费会被"欠费禁借"正确拦截）
+  //
+  // F-3 返工1（修 300ms 输入防抖竞态）：useBorrowFlow 对 readerKeyword / bookKeyword 各挂了一个 300ms 的
+  // watch（输入即搜）：fill 之后防抖会再自动发一次同 keyword 查询；queryReaders / searchBooks 的响应处理器
+  // 都会把 selectedReader / selectedBook 置为 null。若在“第二次查询还没回来”时点行选中，晚到的响应会把
+  // 刚选中的状态清空（doBorrow 读 null 抛 TypeError 后被 catch 静默吞掉 → 无提示、无 console error）。
+  // 所以读者 / 图书两段都改成三段式（全部等真实状态、无 sleep）：
+  //   ① fill 后先不点「查询」按钮，等防抖自动查询的结果行出现——列表原本为空，行出现即证明该查询处理器
+  //      已执行完，且 300ms 防抖定时器已经触发结束，不会再有第二次自动查询；
+  //   ② 先点行选中，再点「查询」按钮走手动查询（保留原交互步骤）——手动查询返回必把选中置空，用“选中被
+  //      清空”的可见 DOM 状态（借书卡引导重新出现 / 确认按钮回到 disabled）证明它已执行完；
+  //   ③ 再次点同一行选中。此时既无待触发的防抖定时器，也无在途查询，选中状态不会再被任何回调改回 null。
   await page.fill('input[data-testid="borrow-reader-input"]', 'R20260001');
-  await page.locator('[data-testid="borrow-reader-search"]').click();
-  // F-3：等读者查询结果表格出现（原固定 1000ms）
+  // F-3 返工1①：等防抖自动查询落定（readerList 由空变有 ⇒ 结果行出现即处理器已执行完；原固定 1000ms）
   await page.locator('[data-testid="borrow-reader-table"] .el-table__row').first()
-    .waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    .waitFor({ state: 'visible', timeout: 10000 });
+  // F-3 返工1②：先点行选中读者（让随后手动查询“清空 selectedReader”的副作用可见）
   await page.locator('[data-testid="borrow-reader-table"] .el-table__row').first().click();
   // F-3：等读者行高亮选中（current-row 出现，原固定 500ms）
   await page.locator('[data-testid="borrow-reader-table"] .el-table__row.current-row:has-text("R20260001")').first()
@@ -139,18 +150,25 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
     .locator('[data-testid="borrow-reader-table"] .el-table__row.current-row:has-text("R20260001")')
     .count();
   pass('B1 读者已选中（张三高亮）', b1sel === 1, 'current-row=' + b1sel);
+  // F-3 返工1②：保留「点查询按钮」步骤；等手动查询处理器把 selectedReader 置空（借书卡回到“先选读者”引导）
+  await page.locator('[data-testid="borrow-reader-search"]').click();
+  await page.locator('.step-guide').waitFor({ state: 'visible', timeout: 8000 });
+  // F-3 返工1③：再次点行选中（防抖定时器已结束、手动查询已落定，此后不会再被清空）
+  await page.locator('[data-testid="borrow-reader-table"] .el-table__row').first().click();
+  await page.locator('.step-guide').waitFor({ state: 'hidden', timeout: 5000 });
 
   // 2026-10-23：同一读者同一本书已禁止重复借阅。张三种子里已借《深入理解计算机系统》，
   // 旧用例靠"重复借成功"制造第二条记录，属于缺陷行为；改用张三未在借的《算法导论》。
+  // F-3 返工1：图书侧同样三段式（此时 selectedReader 已稳定为张三，防抖 watch 的自动查询一定会发）。
   await page.fill('input[data-testid="borrow-book-input"]', '算法导论');
-  await page.locator('[data-testid="borrow-book-search"]').click();
-  // F-3：等图书查询结果表格出现（原固定 1000ms）
+  // F-3 返工1①：等防抖自动查询落定（bookList 由空变有 ⇒ 结果行出现即处理器已执行完；原固定 1000ms）
   await page.locator('[data-testid="borrow-book-table"] .el-table__row:has-text("算法导论")').first()
-    .waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    .waitFor({ state: 'visible', timeout: 10000 });
   const bookHits = await page
     .locator('[data-testid="borrow-book-table"] .el-table__row:has-text("算法导论")')
     .count();
   pass('B1b 图书查询命中', bookHits >= 1, 'hits=' + bookHits);
+  // F-3 返工1②：先点行选中图书（确认按钮转为可用），再点「查询」按钮触发手动查询
   await page
     .locator('[data-testid="borrow-book-table"] .el-table__row:has-text("算法导论")')
     .first()
@@ -159,7 +177,23 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   await waitFor(page, () => {
     const btn = document.querySelector('[data-testid="borrow-confirm"]');
     return !!(btn && !btn.disabled);
-  }, null, { timeout: 5000 }).catch(() => {});
+  }, null, { timeout: 5000 });
+  await page.locator('[data-testid="borrow-book-search"]').click();
+  // F-3 返工1②：等手动查询处理器把 selectedBook 置空（确认按钮回到 disabled）
+  await waitFor(page, () => {
+    const btn = document.querySelector('[data-testid="borrow-confirm"]');
+    return !!(btn && btn.disabled);
+  }, null, { timeout: 8000 });
+  // F-3 返工1③：再次点行选中图书（防抖定时器已结束、手动查询已落定，selectedBook 不会再被清空）
+  await page
+    .locator('[data-testid="borrow-book-table"] .el-table__row:has-text("算法导论")')
+    .first()
+    .click();
+  // F-3：等“确认借出”按钮再次解除 disabled（最终选中生效）
+  await waitFor(page, () => {
+    const btn = document.querySelector('[data-testid="borrow-confirm"]');
+    return !!(btn && !btn.disabled);
+  }, null, { timeout: 5000 });
   await page.locator('[data-testid="borrow-confirm"]').click();
   // F-3：等借书确认弹窗（ElMessageBox）出现（原固定 800ms）
   await page.locator('.el-message-box').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
@@ -184,12 +218,23 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   // F-3：等“还书”页签内容渲染（读者输入框可见，原固定 1500ms）
   await page.locator('input[data-testid="return-reader-input"]').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   await page.fill('input[data-testid="return-reader-input"]', 'R20260001');
-  await page.locator('[data-testid="return-reader-search"]').click();
-  // F-3：等还书读者查询结果出现（原固定 1000ms）
+  // F-3 返工1：还书读者输入同源（useReturnFlow 的 watch(returnReaderKeyword) 300ms 防抖 → queryReturnReaders
+  // 会把 returnReader 置空并清空 returnList），与借书读者段共用同一竞态模型，同样三段式处理：
+  // F-3 返工1①：等防抖自动查询落定（returnReaderList 由空变有 ⇒ 结果行出现即处理器已执行完；原固定 1000ms）
   await page.locator('[data-testid="return-reader-table"] .el-table__row:has-text("张三")').first()
-    .waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    .waitFor({ state: 'visible', timeout: 10000 });
+  // F-3 返工1②：先点行选中（读者卡 .id-card 出现 = returnReader 已选中），并等在借列表加载完
   await page.locator('[data-testid="return-reader-table"] .el-table__row:has-text("张三")').first().click();
-  // F-3：等在借记录列表出现刚借的《算法导论》（原固定 1500ms）
+  await page.locator('.id-card').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="return-list-table"] .el-table__row:has-text("算法导论")').first()
+    .waitFor({ state: 'visible', timeout: 10000 });
+  // 保留「点查询按钮」步骤：等手动查询处理器把 returnReader 置空（读者卡 .id-card 消失）再继续
+  await page.locator('[data-testid="return-reader-search"]').click();
+  await page.locator('.id-card').waitFor({ state: 'hidden', timeout: 8000 });
+  // F-3 返工1③：再次点行选中（防抖定时器已结束、手动查询已落定，returnReader 不会再被清空）
+  await page.locator('[data-testid="return-reader-table"] .el-table__row:has-text("张三")').first().click();
+  await page.locator('.id-card').waitFor({ state: 'visible', timeout: 5000 });
+  // F-3：等在借记录列表出现刚借的《算法导论》（本次加载落定，原固定 1500ms）
   await page.locator('[data-testid="return-list-table"] .el-table__row:has-text("算法导论")').first()
     .waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   const bookRecRows = await page
