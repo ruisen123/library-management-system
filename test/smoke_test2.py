@@ -23,6 +23,23 @@ DB_NAME = (os.environ.get("LIBMS_TEST_DB") or os.environ.get("LIBMS_DB_NAME") or
 
 
 def db_one(sql):
+    """标量查询：对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（2026-12-16 加固）。
+
+    仅对 SELECT 重试；INSERT/UPDATE/DELETE 等写语句直接返回一次执行结果（避免重复写入）。
+    """
+    import time as _time
+    got = _db_one_raw(sql)
+    if sql.lstrip()[:6].upper() != "SELECT":
+        return got
+    for _ in range(2):
+        if got != "":
+            break
+        _time.sleep(0.25)
+        got = _db_one_raw(sql)
+    return got
+
+
+def _db_one_raw(sql):
     """直接查库返回单值（用于数据一致性对账——API 层返回码无法覆盖账实漂移，如库存回补丢失）。
     mysql 客户端不可用时返回 None（跳过断言，避免无该环境的机器误报失败）。"""
     for cmd in ("mysql", "C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe"):

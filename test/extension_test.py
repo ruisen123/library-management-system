@@ -65,6 +65,23 @@ def mysql_args(exe):
 
 
 def db_one(sql, database=DB_TMP):
+    """标量查询：对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（2026-12-16 加固）。
+
+    仅对 SELECT 重试；INSERT/UPDATE/DELETE 等写语句直接返回一次执行结果（避免重复写入）。
+    """
+    import time as _time
+    got = _db_one_raw(sql, database)
+    if sql.lstrip()[:6].upper() != "SELECT":
+        return got
+    for _ in range(2):
+        if got != "":
+            break
+        _time.sleep(0.25)
+        got = _db_one_raw(sql, database)
+    return got
+
+
+def _db_one_raw(sql, database=DB_TMP):
     exe = mysql_exe()
     if exe is None:
         return None

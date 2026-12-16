@@ -66,6 +66,23 @@ def check(name, cond, detail=""):
 
 
 def db_one(sql):
+    """标量查询：对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（2026-12-16 加固）。
+
+    仅对 SELECT 重试；INSERT/UPDATE/DELETE 等写语句直接返回一次执行结果（避免重复写入）。
+    """
+    import time as _time
+    got = _db_one_raw(sql)
+    if sql.lstrip()[:6].upper() != "SELECT":
+        return got
+    for _ in range(2):
+        if got != "":
+            break
+        _time.sleep(0.25)
+        got = _db_one_raw(sql)
+    return got
+
+
+def _db_one_raw(sql):
     """直查数据库返回单值；mysql 不可用返回 None。"""
     for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
         try:

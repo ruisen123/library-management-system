@@ -61,7 +61,7 @@ docker compose up -d --build
 
 ### 方式二：本地运行
 
-前置：JDK 21、Maven、Node.js 18+、MySQL 8.0。
+前置：JDK 21、Maven、Node.js 20.19+（或 22.13+）、MySQL 8.0。
 
 **1) 导入数据库**（建库 + 10 张表 + 演示数据，脚本可重复执行）
 
