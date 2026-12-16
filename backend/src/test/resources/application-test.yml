@@ -26,6 +26,10 @@ app:
   reservation:
     expire-scan-ms: 3600000
     expire-initial-delay-ms: 3600000
+  # 集成测试用进程内限流器会跨用例累计注册次数，这里放宽上限（限流行为本身由 Python 套件验证）
+  register:
+    max-per-ip: 1000
+    global-max: 1000
 
 logging:
   level:

@@ -9,6 +9,8 @@ npm install        # 安装依赖（首次）
 npm run dev        # 启动开发服务器 http://localhost:5173
 npm run build      # 生产构建
 npm run lint       # ESLint 校验 + 自动修复
+npm run lint:check # ESLint 只检查（CI 门禁，0 error 通过）
+npm run test:unit  # Vitest 单元测试（dict / download / user store，17 项）
 npm run format     # Prettier 格式化
 ```
 

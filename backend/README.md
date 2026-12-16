@@ -77,11 +77,11 @@ curl -X POST http://localhost:8080/auth/login \
 ## 测试
 
 ```bash
-mvn test                                   # 全部 56 项：32 项纯逻辑单测 + 24 项核心服务集成测试
+mvn test                                   # 全部 66 项：32 项纯逻辑单测 + 34 项核心服务集成测试
 mvn test -Dtest='!*IntegrationTest'        # 只跑 32 项纯逻辑单测（不需要 MySQL）
 ```
 
-- 集成测试（`BorrowServiceIntegrationTest` 18 项 / `ReservationServiceIntegrationTest` 6 项）用 `@SpringBootTest` 起完整 Spring 事务栈，连**独立测试库 `library_db_junit`**（每次测试前用 `../docs/04_数据库设计.sql` 重置表），**不会触碰 `library_db`**。
+- 集成测试：`BorrowServiceIntegrationTest` 18 项 / `ReservationServiceIntegrationTest` 6 项 / `AuthServiceIntegrationTest` 10 项（注册防提权、登录防爆破与锁定、密码指纹改密后旧令牌失效、拦截器 401/403）；用 `@SpringBootTest` 起完整 Spring 上下文，连**独立测试库 `library_db_junit`**（每次测试前用 `../docs/04_数据库设计.sql` 重置表），**不会触碰 `library_db`**。
 - 默认连接 `localhost:3306`、`root/123456`；可用 `LIBMS_JUNIT_DB_HOST/PORT/USER/PWD/NAME` 环境变量覆盖（CI 的 MySQL service 即通过环境变量注入）。
 - 本机没有 MySQL 时集成测试会以明确的报错信息失败（不会静默跳过）；只跑纯逻辑单测请加 `-Dtest='!*IntegrationTest'`。
 

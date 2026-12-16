@@ -128,15 +128,16 @@ deploy/     部署脚本、SQL 迁移与 Docker Compose
 
 ## 测试
 
-分三层，职责不重叠：
+分四层，职责不重叠：
 
 | 层 | 覆盖内容 | 入口 |
 |---|---|---|
 | **Java 单元测试** | 32 项纯逻辑：LIKE 通配符转义、JWT 生成/篡改/过期/启动自检、巡检规则契约、统一响应封装、注册限流窗口；不起 Spring 容器、不连数据库 | `cd backend && mvn test -Dtest='!*IntegrationTest'` |
-| **Java 集成测试** | 24 项核心不变量：借书扣库存/额度/防重复借阅、并发抢最后一册仅一笔成功、还书回补与图书或读者已删时的整笔回滚、逾期罚金、续借四种拒绝、预约排队与顺延；真实 MySQL 测试库 `library_db_junit` + Spring 事务，不触碰 `library_db` | `cd backend && mvn test`（需本机 MySQL） |
+| **Java 集成测试** | 34 项核心不变量：借书扣库存/额度/防重复借阅、并发抢最后一册仅一笔成功、还书回补与图书或读者已删时的整笔回滚、逾期罚金、续借四种拒绝、预约排队与顺延（24 项）；注册防提权/重复校验、登录防爆破与锁定、**密码指纹改密后旧令牌立即失效**、拦截器 401/403（10 项）；真实 MySQL 测试库 `library_db_junit` + Spring 上下文，不触碰 `library_db` | `cd backend && mvn test`（需本机 MySQL） |
+| **前端单元测试** | 17 项（Vitest，3 个文件）：枚举字典映射与兜底、Blob 下载文件名解析/错误拦截/ObjectURL 释放、用户会话 store（localStorage 恢复与损坏兜底、登录/注册/登出、未缴罚金与待取预约计数） | `cd frontend && npm run test:unit` |
 | **自动化回归** | 20 个套件 / 612 项断言：接口、边界、安全、并发、巡检、E2E、浏览器端与 UI 一致性 | `LIBMS_TEST_DB=library_db_test python test/run_all.py --browser`（后端须 `DB_NAME=library_db_test` 启动） |
 
-> 分开的理由：Java 测试在几十秒内保护核心不变量（`mvn test` 同时跑 32 项纯逻辑 + 24 项集成测试；CI 的「构建与结构断言」job 起 MySQL 8.0 service 执行）；Python 黑盒验证「系统在真实请求下的行为」，需要已启动的后端与前端。
+> 分开的理由：Java 测试在几十秒内保护核心不变量与安全机理（`mvn test` 同时跑 32 项纯逻辑 + 34 项集成测试；CI 的「构建与结构断言」job 起 MySQL 8.0 service 执行）；前端单测覆盖不依赖浏览器的纯逻辑；Python 黑盒验证「系统在真实请求下的行为」，需要已启动的后端与前端。
 
 ```bash
 # 回归使用专用测试库 library_db_test：后端以 DB_NAME=library_db_test 启动，绝不触碰演示库 library_db
@@ -152,7 +153,7 @@ LIBMS_TEST_DB=library_db_test python test/run_all.py --browser
 
 **CI 覆盖范围**（`.github/workflows/ci.yml`，每次 push 触发）：
 
-- `构建与结构断言`：起 MySQL 8.0 service 跑 `mvn -B package`（32 项单元测试 + 24 项集成测试，集成测试自建 `library_db_junit`）、`npm ci`（不再有 `|| npm install` 兜底）、`npm run lint:check`（eslint 0 error 门禁）、前端构建，以及 `test/ci_structure_check.py`——把本文档里的 15 / 59 / 17 / 10 四个数字与代码绑定，任一处对不上就失败
+- `构建与结构断言`：起 MySQL 8.0 service 跑 `mvn -B package`（32 项单元测试 + 34 项集成测试，集成测试自建 `library_db_junit`）、`npm ci`（不再有 `|| npm install` 兜底）、`npm run lint:check`（eslint 0 error 门禁）、`npm run test:unit`（Vitest 17 项）、前端构建，以及 `test/ci_structure_check.py`——把本文档里的 15 / 59 / 17 / 10 四个数字与代码绑定，任一处对不上就失败
 - `全量回归（含 UI 一致性）`：ubuntu runner 上起 MySQL 8.0 service（`MYSQL_DATABASE=library_db_test`、`LIBMS_TEST_DB=library_db_test`、后端 `DB_NAME=library_db_test`）、构建并启动后端 jar、起 vite dev server、安装 Playwright，跑 `test/run_all.py --browser`
 
 CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 4 套件 65 项另计，含 2026-12-10 新增的 `gap_guard_test` 12 项断言盲区守卫）。本机历史报告见 `test/artifacts/`。
