@@ -51,3 +51,5 @@ jobs:
             ghcr.io/${{ github.repository }}-frontend:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+# 2026-12-17: 重建仓库后重新触发 workflow 注册（仅注释改动）
