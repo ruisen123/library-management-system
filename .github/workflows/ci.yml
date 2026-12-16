@@ -46,7 +46,7 @@ jobs:
           LIBMS_JUNIT_DB_HOST: 127.0.0.1
           LIBMS_JUNIT_DB_PORT: '3306'
           LIBMS_JUNIT_DB_PWD: '123456'
-        run: mvn -B package
+        run: mvn -B -s maven-settings.xml package
       - name: 前端依赖安装
         working-directory: frontend
         run: npm ci
@@ -123,7 +123,7 @@ jobs:
           mysql --version
       - name: 后端编译打包
         working-directory: backend
-        run: mvn -B -DskipTests package
+        run: mvn -B -s maven-settings.xml -DskipTests package
       - name: 验证 MySQL service 可连接
         run: |
           for i in $(seq 1 30); do

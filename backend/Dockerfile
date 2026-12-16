@@ -5,8 +5,10 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 # 先只拷 pom 与源码目录，避免 target/ 参与构建（.dockerignore 已排除 target）
 COPY pom.xml ./
+COPY maven-settings.xml ./
 COPY src ./src
-RUN mvn -B -q -DskipTests package
+# maven-settings.xml：把 Central 指向阿里云公共镜像，避免 GitHub Actions 共享 IP 被 Maven Central 429 限流
+RUN mvn -B -q -s maven-settings.xml -DskipTests package
 
 FROM eclipse-temurin:21-jre-jammy
 # curl 仅用于容器健康检查；同时以非 root 运行

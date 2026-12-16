@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  LibMS 构建用 Maven 设置：把 Maven Central 指向阿里云公共镜像。
+  用途：Docker 构建（backend/Dockerfile）与 GitHub Actions CI 共用，避免 GitHub 共享 runner IP
+  被 Maven Central 限流（429 Too Many Requests）。
+  本地开发可以直接用你自己的 ~/.m2/settings.xml；若本地也遇到 Central 429，可在 backend/ 下用
+  `mvn -s maven-settings.xml ...` 覆盖。
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+  <mirrors>
+    <mirror>
+      <id>aliyun-public</id>
+      <name>Aliyun Maven Public Mirror</name>
+      <url>https://maven.aliyun.com/repository/public</url>
+      <mirrorOf>central</mirrorOf>
+    </mirror>
+  </mirrors>
+</settings>
