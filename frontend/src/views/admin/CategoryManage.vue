@@ -12,14 +12,13 @@
     <div class="page-card libms-card">
       <el-table :data="list" stripe>
         <el-table-column prop="name" label="分类名称" min-width="300" class-name="cell-primary" />
+        <el-table-column prop="sort" label="排序值" width="80" class-name="cell-num" />
         <el-table-column
-          prop="sort"
-          label="排序值"
-          width="80"
-
-          class-name="cell-num"
+          prop="createTime"
+          label="创建时间"
+          min-width="200"
+          class-name="cell-secondary"
         />
-        <el-table-column prop="createTime" label="创建时间" min-width="200" class-name="cell-secondary" />
         <el-table-column label="操作" width="110">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
@@ -27,7 +26,11 @@
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty v-if="!loading" description="还没有分类，点右上角「新增分类」建立第一个" :image-size="120" />
+          <el-empty
+            v-if="!loading"
+            description="还没有分类，点右上角「新增分类」建立第一个"
+            :image-size="120"
+          />
         </template>
       </el-table>
     </div>

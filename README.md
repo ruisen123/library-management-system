@@ -153,7 +153,7 @@ LIBMS_TEST_DB=library_db_test python test/run_all.py --browser
 
 **CI 覆盖范围**（`.github/workflows/ci.yml`，每次 push 触发）：
 
-- `构建与结构断言`：起 MySQL 8.0 service 跑 `mvn -B package`（32 项单元测试 + 34 项集成测试，集成测试自建 `library_db_junit`）、`npm ci`（不再有 `|| npm install` 兜底）、`npm run lint:check`（eslint 0 error 门禁）、`npm run test:unit`（Vitest 17 项）、前端构建，以及 `test/ci_structure_check.py`——把本文档里的 15 / 59 / 17 / 10 四个数字与代码绑定，任一处对不上就失败
+- `构建与结构断言`：起 MySQL 8.0 service 跑 `mvn -B package`（32 项单元测试 + 34 项集成测试，集成测试自建 `library_db_junit`）、`npm ci`（不再有 `|| npm install` 兜底）、`npm run lint:check`（eslint **0 error 0 warning** 门禁）、`npm run test:unit`（Vitest 17 项）、前端构建，以及 `test/ci_structure_check.py`——把本文档里的 15 / 59 / 17 / 10 四个数字与代码绑定，任一处对不上就失败
 - `全量回归（含 UI 一致性）`：ubuntu runner 上起 MySQL 8.0 service（`MYSQL_DATABASE=library_db_test`、`LIBMS_TEST_DB=library_db_test`、后端 `DB_NAME=library_db_test`）、构建并启动后端 jar、起 vite dev server、安装 Playwright，跑 `test/run_all.py --browser`
 
 CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 4 套件 65 项另计，含 2026-12-10 新增的 `gap_guard_test` 12 项断言盲区守卫）。本机历史报告见 `test/artifacts/`。

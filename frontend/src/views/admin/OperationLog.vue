@@ -11,7 +11,9 @@
           clearable
           @keyup.enter="loadList"
         >
-          <template #prefix><el-icon><Search /></el-icon></template>
+          <template #prefix
+            ><el-icon><Search /></el-icon
+          ></template>
         </el-input>
         <el-button @click="loadList">查询</el-button>
         <el-button @click="resetQuery">重置</el-button>
@@ -39,7 +41,11 @@
         />
         <el-table-column prop="ip" label="来源IP" width="130" class-name="cell-secondary" />
         <template #empty>
-          <el-empty v-if="!loading" description="还没有操作记录，系统产生写操作后会自动留痕" :image-size="120" />
+          <el-empty
+            v-if="!loading"
+            description="还没有操作记录，系统产生写操作后会自动留痕"
+            :image-size="120"
+          />
         </template>
       </el-table>
 

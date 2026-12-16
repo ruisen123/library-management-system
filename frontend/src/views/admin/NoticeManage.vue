@@ -32,7 +32,13 @@
           show-overflow-tooltip
           class-name="cell-primary"
         />
-        <el-table-column v-if="!isReader" prop="publisherName" label="发布人" width="100" class-name="cell-secondary" />
+        <el-table-column
+          v-if="!isReader"
+          prop="publisherName"
+          label="发布人"
+          width="100"
+          class-name="cell-secondary"
+        />
         <el-table-column v-if="!isReader" label="状态" width="76">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">{{
@@ -40,7 +46,12 @@
             }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="createTime" label="发布时间" width="160" class-name="cell-secondary" />
+        <el-table-column
+          prop="createTime"
+          label="发布时间"
+          width="160"
+          class-name="cell-secondary"
+        />
         <el-table-column v-if="isReader" label="" width="90" align="right">
           <template #default><span class="view-hint">查看 ›</span></template>
         </el-table-column>

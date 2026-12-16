@@ -17,7 +17,9 @@
               clearable
               @keyup.enter="loadList"
             >
-              <template #prefix><el-icon><Search /></el-icon></template>
+              <template #prefix
+                ><el-icon><Search /></el-icon
+              ></template>
             </el-input>
             <el-select v-model="query.status" placeholder="账号状态" clearable style="width: 140px">
               <el-option label="正常" :value="1" />
@@ -32,12 +34,27 @@
           </div>
 
           <el-table :data="list" stripe>
-            <el-table-column prop="readerNo" label="读者证号" width="100" class-name="cell-secondary" />
-            <el-table-column prop="realName" label="姓名" min-width="96" class-name="cell-primary" />
+            <el-table-column
+              prop="readerNo"
+              label="读者证号"
+              width="100"
+              class-name="cell-secondary"
+            />
+            <el-table-column
+              prop="realName"
+              label="姓名"
+              min-width="96"
+              class-name="cell-primary"
+            />
             <el-table-column label="性别" width="56" class-name="cell-secondary">
               <template #default="{ row }">{{ genderText(row.gender) }}</template>
             </el-table-column>
-            <el-table-column prop="phone" label="联系电话" min-width="120" class-name="cell-secondary" />
+            <el-table-column
+              prop="phone"
+              label="联系电话"
+              min-width="120"
+              class-name="cell-secondary"
+            />
             <el-table-column label="在借 / 额度" width="100" class-name="cell-num">
               <template #default="{ row }">
                 <!-- 统一用 tag：原来「已借」是 tag、「未借」是纯 span，tag 的左右内边距
@@ -69,7 +86,12 @@
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="createTime" label="开户时间" width="160" class-name="cell-secondary" />
+            <el-table-column
+              prop="createTime"
+              label="开户时间"
+              width="160"
+              class-name="cell-secondary"
+            />
             <el-table-column label="操作" width="200">
               <template #default="{ row }">
                 <el-button v-if="row.status === 1" link type="danger" @click="toggleStatus(row)"
@@ -81,7 +103,11 @@
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty v-if="!loading" description="还没有读者账号，点右上角「新增读者」建立第一个" :image-size="120" />
+              <el-empty
+                v-if="!loading"
+                description="还没有读者账号，点右上角「新增读者」建立第一个"
+                :image-size="120"
+              />
             </template>
           </el-table>
           <div class="pager">
@@ -107,12 +133,27 @@
             </el-button>
           </div>
           <el-table :data="staffList" stripe>
-            <el-table-column prop="username" label="登录名" min-width="150" class-name="cell-secondary" />
-            <el-table-column prop="realName" label="姓名" min-width="120" class-name="cell-primary" />
+            <el-table-column
+              prop="username"
+              label="登录名"
+              min-width="150"
+              class-name="cell-secondary"
+            />
+            <el-table-column
+              prop="realName"
+              label="姓名"
+              min-width="120"
+              class-name="cell-primary"
+            />
             <el-table-column label="角色" min-width="130" class-name="cell-secondary">
               <template #default="{ row }">{{ roleText(row.role) }}</template>
             </el-table-column>
-            <el-table-column prop="phone" label="联系电话" min-width="120" class-name="cell-secondary" />
+            <el-table-column
+              prop="phone"
+              label="联系电话"
+              min-width="120"
+              class-name="cell-secondary"
+            />
             <el-table-column label="状态" width="90">
               <template #default="{ row }">
                 <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">{{
@@ -120,7 +161,12 @@
                 }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="createTime" label="创建时间" width="170" class-name="cell-secondary" />
+            <el-table-column
+              prop="createTime"
+              label="创建时间"
+              width="170"
+              class-name="cell-secondary"
+            />
             <el-table-column label="操作" width="170">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
@@ -128,7 +174,11 @@
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty v-if="!loading" description="还没有馆员账号，点右上角「新增管理员」建立第一个" :image-size="120" />
+              <el-empty
+                v-if="!loading"
+                description="还没有馆员账号，点右上角「新增管理员」建立第一个"
+                :image-size="120"
+              />
             </template>
           </el-table>
         </el-tab-pane>

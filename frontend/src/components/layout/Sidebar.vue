@@ -27,7 +27,9 @@
             <span class="menu-row">
               <span class="menu-label">{{ menuTitle(m.path, m.meta.title, userStore.role) }}</span>
               <!-- 读者有未缴罚金时，在「我的借阅」旁给一行小红字，不打扰但看得见 -->
-              <span v-if="showFineHint(m)" class="menu-fine-hint">{{ unpaidFineCount }} 笔待缴</span>
+              <span v-if="showFineHint(m)" class="menu-fine-hint"
+                >{{ unpaidFineCount }} 笔待缴</span
+              >
               <span v-if="showReservationHint(m)" class="menu-reserve-hint"
                 >{{ reservationReadyCount }} 本待取</span
               >

@@ -59,10 +59,6 @@
 import { ref, computed, onMounted } from 'vue'
 import { getRuleConfig } from '@/api/rule'
 import PageHeader from '@/components/layout/PageHeader.vue'
-import { useUserStore } from '@/stores/user'
-
-const userStore = useUserStore()
-const isAdmin = computed(() => userStore.role === 'ADMIN')
 
 // 规则值来自后端 GET /rule/config（源头 FineConstant）。初始为 null：接口失败时展示"加载失败"，
 // 不展示会随后端调整规则而陈旧的本地默认值（避免与后端 FineConstant 双源漂移）

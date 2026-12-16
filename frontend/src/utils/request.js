@@ -86,7 +86,8 @@ async function handleBlobResponse(response) {
   const headers = response.headers || {}
   const contentType = String(headers['content-type'] || headers['Content-Type'] || '').toLowerCase()
   const blobType = data instanceof Blob ? String(data.type || '').toLowerCase() : ''
-  const isJson = data instanceof Blob &&
+  const isJson =
+    data instanceof Blob &&
     (contentType.includes('application/json') || blobType.includes('application/json'))
   if (!isJson) {
     return response
@@ -136,9 +137,12 @@ request.interceptors.response.use(
   },
   async (error) => {
     // Blob 请求失败时后端仍返回 JSON（如导出范围过大/无权限），把 Blob 解析回业务错误提示
-    if (error.response && error.response.config
-        && error.response.config.responseType === 'blob'
-        && error.response.data instanceof Blob) {
+    if (
+      error.response &&
+      error.response.config &&
+      error.response.config.responseType === 'blob' &&
+      error.response.data instanceof Blob
+    ) {
       try {
         const text = await error.response.data.text()
         const res = JSON.parse(text)
