@@ -1,6 +1,7 @@
 // 浏览器扩展功能 E2E（2026-10-22）：预约入口 / 报表导出 / 批量导入与模板下载
 // 依赖：playwright（NODE_PATH 指向 test/browser/node_modules）
 const { chromium } = require('playwright');
+const { waitFor, frames } = require('./wait_helpers');
 const BASE = 'http://localhost:5173';
 const results = [];
 const pass = (name, cond, detail) => {
@@ -29,11 +30,16 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
     await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
     await page.evaluate(() => localStorage.clear());
     await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(500);
+    // F-3：快捷登录按钮可见即就绪（原固定 500ms；下方 waitForSelector 等待同一条件）
     await page.waitForSelector('[data-testid="' + tid + '"]', { timeout: 8000 });
     await page.click('[data-testid="' + tid + '"]');
     await page.waitForURL(u => !u.pathname.endsWith('/login'), { timeout: 8000 });
-    await page.waitForTimeout(1200);
+    // F-3：等登录后布局壳（侧栏菜单 + 主内容区）渲染完成（原固定 1200ms）
+    await waitFor(page, () => {
+      const main = document.querySelector('.el-main');
+      return !!main && (main.textContent || '').trim().length > 5 &&
+        document.querySelectorAll('.el-menu-item').length > 0;
+    }, null, { timeout: 8000 }).catch(() => {});
   };
 
   // ===== 读者：找书页预约入口 + 我的书架预约页签 =====
@@ -51,16 +57,29 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   let initialBtn = ((await actBtn.textContent()) || '').trim();
   if (initialBtn.includes('取消预约')) {
     await actBtn.click();
-    await page.waitForTimeout(700);
+    // F-3：等取消预约二次确认框的确定按钮可见（原固定 700ms）
+    await page.locator('.el-message-box__btns button:has-text("确定取消")').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
     await page.locator('.el-message-box__btns button:has-text("确定取消")').click().catch(() => {});
-    await page.waitForTimeout(1800);
+    // F-3：等取消完成、同一按钮恢复为「预约」且列表刷新结束（原固定 1800ms）
+    await waitFor(page, () => {
+      const cards = [...document.querySelectorAll('[data-testid="book-card"]')];
+      const c = cards.find((el) => (el.textContent || '').includes('平凡的世界'));
+      const b = c && c.querySelector('button');
+      return !!b && (b.textContent || '').trim() === '预约' && !b.classList.contains('is-loading');
+    }, null, { timeout: 10000 }).catch(() => {});
     initialBtn = ((await actBtn.textContent()) || '').trim();
   }
   const tagBefore = ((await stockTag.textContent()) || '').trim();
   pass('R1b 初始为蓝色「预约」按钮', initialBtn === '预约', initialBtn + ' / ' + tagBefore);
 
   await actBtn.click();
-  await page.waitForTimeout(2400);
+  // F-3：等预约完成、同一按钮变红「取消预约」且可借数刷新（原固定 2400ms）
+  await waitFor(page, () => {
+    const cards = [...document.querySelectorAll('[data-testid="book-card"]')];
+    const c = cards.find((el) => (el.textContent || '').includes('平凡的世界'));
+    const b = c && c.querySelector('button');
+    return !!b && (b.textContent || '').trim() === '取消预约' && !b.classList.contains('is-loading');
+  }, null, { timeout: 10000 }).catch(() => {});
   const afterBtn = ((await actBtn.textContent()) || '').trim();
   const afterCls = (await actBtn.getAttribute('class')) || '';
   const tagAfter = ((await stockTag.textContent()) || '').trim();
@@ -76,11 +95,18 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   );
 
   await actBtn.click();
-  await page.waitForTimeout(900);
+  // F-3：等取消预约二次确认弹框出现（原固定 900ms）
+  await page.locator('.el-message-box').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   const dlgText = ((await page.locator('.el-message-box__message').textContent().catch(() => '')) || '').trim();
   pass('R1e 取消前弹二次确认', dlgText.includes('取消'), dlgText.slice(0, 36));
   await page.locator('.el-message-box__btns button:has-text("确定取消")').click().catch(() => {});
-  await page.waitForTimeout(2400);
+  // F-3：等取消完成、按钮变回「预约」且可借数恢复（原固定 2400ms）
+  await waitFor(page, () => {
+    const cards = [...document.querySelectorAll('[data-testid="book-card"]')];
+    const c = cards.find((el) => (el.textContent || '').includes('平凡的世界'));
+    const b = c && c.querySelector('button');
+    return !!b && (b.textContent || '').trim() === '预约' && !b.classList.contains('is-loading');
+  }, null, { timeout: 10000 }).catch(() => {});
   const backBtn = ((await actBtn.textContent()) || '').trim();
   const tagBack = ((await stockTag.textContent()) || '').trim();
   pass(
@@ -90,11 +116,21 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   );
 
   await page.locator(menuTid('/my-borrow')).first().click().catch(() => {});
-  await page.waitForTimeout(1000);
+  // F-3：等「我的借阅」页签栏渲染完成（原固定 1000ms）
+  await page.waitForSelector('[data-testid="myborrow-tabs"] .el-tabs__item', { timeout: 8000 }).catch(() => {});
   const tabs = await page.locator('[data-testid="myborrow-tabs"] .el-tabs__item').allTextContents();
   pass('R2 我的书架含预约页签', tabs.some(t => t.includes('预约')), tabs.join(','));
   await page.locator('[data-testid="myborrow-tabs"] .el-tabs__item:has-text("预约")').click().catch(() => {});
-  await page.waitForTimeout(800);
+  // F-3：等「预约」页签激活、内容渲染且加载遮罩消失（原固定 800ms）
+  await waitFor(page, () => {
+    const active = document.querySelector('[data-testid="myborrow-tabs"] .el-tabs__item.is-active');
+    const main = document.querySelector('.el-main');
+    const t = (main && main.textContent) || '';
+    const masks = [...document.querySelectorAll('.el-loading-mask')];
+    return !!active && (active.textContent || '').includes('预约') &&
+      (t.includes('暂无预约') || t.includes('排队位置')) &&
+      masks.every((m) => !m.getClientRects().length);
+  }, null, { timeout: 8000 }).catch(() => {});
   const reserveTabText = (await page.locator('.el-main').textContent().catch(() => '')) || '';
   pass('R3 预约页签可渲染（空态或列表）',
     reserveTabText.includes('暂无预约') || reserveTabText.includes('排队位置'), 'len=' + reserveTabText.length);
@@ -103,9 +139,11 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(500);
+  // F-3：等登录页「立即注册」切换按钮可见（原固定 500ms）
+  await page.locator('[data-testid="register-toggle"]').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   await page.click('[data-testid="register-toggle"]');
-  await page.waitForTimeout(400);
+  // F-3：等注册表单字段渲染出现（原固定 400ms）
+  await page.locator('[data-testid="register-username"]').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   const hasRegisterForm = await page.locator('[data-testid="register-username"]').count();
   const hasSubmit = await page.locator('[data-testid="register-submit"]').count();
   pass('R4 登录页可切换到注册表单', hasRegisterForm === 1 && hasSubmit === 1);
@@ -118,12 +156,14 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   pass('R5 注册表单含姓名/手机号/密码/确认密码',
     fieldCounts.every(c => c === 1), fieldCounts.join(','));
   await page.click('[data-testid="back-login"]');
-  await page.waitForTimeout(300);
+  // F-3：等切回登录态、登录按钮重新可见（原固定 300ms）
+  await page.locator('[data-testid="login-submit"]').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   pass('R6 可返回登录态', (await page.locator('[data-testid="login-submit"]').count()) === 1);
 
   // ===== 管理员：报表导出（真实下载 xlsx）=====
   await login('admin');
-  await page.waitForTimeout(800);
+  // F-3：等数据总览页头导出按钮渲染出现（原固定 800ms）
+  await page.locator('[data-testid="stats-export"]').waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   const dashText = (await page.locator('.el-main').textContent().catch(() => '')) || '';
   // 2026-12-07 P3：Dashboard 页头文案由「借阅报表导出」改为「导出报表」，导出功能由下方真实下载断言守着。
   // 这里改成绑功能不绑文案：页头里必须存在 stats-export 按钮。
@@ -144,12 +184,17 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   pass('L1 图书管理显示批量导入入口',
     (await page.locator('[data-testid="book-import-open"]').count()) === 1);
   await page.click('[data-testid="book-import-open"]');
-  await page.waitForTimeout(500);
+  // F-3：等批量导入弹窗打开并显示标题/上传区（原固定 500ms）
+  await page.waitForFunction(() => {
+    const ds = [...document.querySelectorAll('.el-dialog')];
+    return ds.some((d) => d.getClientRects().length > 0 && (d.textContent || '').includes('批量导入图书'));
+  }, null, { timeout: 8000 }).catch(() => {});
   const importDialogText = (await page.locator('.el-dialog').textContent().catch(() => '')) || '';
   pass('L2 导入弹窗可打开并显示上传区',
     importDialogText.includes('批量导入图书') && importDialogText.includes('点击选择'));
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(400);
+  // F-3：等导入弹窗关闭隐藏后再点模板下载（原固定 400ms）
+  await page.locator('.el-dialog').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
   const tplPromise = page.waitForEvent('download', { timeout: 15000 }).catch(() => null);
   await page.click('[data-testid="book-import-template"]');
   const tplDownload = await tplPromise;
@@ -166,13 +211,27 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   // 断言条数刻意保持 4 条（U1~U4），因此 19 套件总项数不变。
   const fabOverlap = async (path, expectPager) => {
     await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(1600);
+    // F-3：等路由页面首屏数据请求静默（原固定 1600ms 的接口等待）
+    await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+    // F-3：等主内容与助理按钮渲染完、loading 遮罩消失（原固定 1600ms）
+    await waitFor(page, () => {
+      const main = document.querySelector('.el-main');
+      const fab = document.querySelector('[data-testid="assistant-fab"]');
+      if (!main || !fab || (main.textContent || '').trim().length < 10) return false;
+      const masks = [...document.querySelectorAll('.el-loading-mask')];
+      return masks.every((m) => !m.getClientRects().length);
+    }, null, { timeout: 10000 }).catch(() => {});
     // 滚到底：分页器/最后一行内容只有滚到内容底部时才进入视口下沿，那正是浮动按钮与它相撞的时机
     await page.evaluate(() => {
       const m = document.querySelector('.el-main');
       if (m) m.scrollTop = m.scrollHeight;
     });
-    await page.waitForTimeout(400);
+    // F-3：等滚动到位并按 2 帧稳定布局（原固定 400ms）
+    await waitFor(page, () => {
+      const m = document.querySelector('.el-main');
+      return !m || Math.abs(m.scrollTop + m.clientHeight - m.scrollHeight) <= 1;
+    }, null, { timeout: 5000 }).catch(() => {});
+    await frames(page, 2);
     return page.evaluate((expectPager) => {
       const el = document.querySelector('[data-testid="assistant-fab"]');
       if (!el) return { missing: true, hits: [] };
@@ -224,14 +283,32 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   const foldBad = [];
   for (const p of ['/book-manage', '/dashboard']) {
     await page.goto(BASE + p, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(1400);
+    // F-3：等路由页面首屏数据请求静默（原固定 1400ms 的接口等待）
+    await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+    // F-3：等主内容与助理按钮渲染完、loading 遮罩消失（原固定 1400ms）
+    await waitFor(page, () => {
+      const main = document.querySelector('.el-main');
+      const fab = document.querySelector('[data-testid="assistant-fab"]');
+      if (!main || !fab || (main.textContent || '').trim().length < 10) return false;
+      const masks = [...document.querySelectorAll('.el-loading-mask')];
+      return masks.every((m) => !m.getClientRects().length);
+    }, null, { timeout: 10000 }).catch(() => {});
     await page.locator('.el-icon[style*="cursor"]').first().click({ timeout: 5000 }).catch(() => {});
-    await page.waitForTimeout(500);
+    // F-3：等侧栏折叠生效（aside 宽度变为 64px；原固定 500ms）
+    await waitFor(page, () => {
+      const a = document.querySelector('aside, .el-aside');
+      return !a || Math.round(a.getBoundingClientRect().width) === 64;
+    }, null, { timeout: 5000 }).catch(() => {});
     await page.evaluate(() => {
       const m = document.querySelector('.el-main');
       if (m) m.scrollTop = m.scrollHeight;
     });
-    await page.waitForTimeout(400);
+    // F-3：等主内容滚到底并按 2 帧稳定布局（原固定 400ms）
+    await waitFor(page, () => {
+      const m = document.querySelector('.el-main');
+      return !m || Math.abs(m.scrollTop + m.clientHeight - m.scrollHeight) <= 1;
+    }, null, { timeout: 5000 }).catch(() => {});
+    await frames(page, 2);
     const r = await page.evaluate(() => {
       const el = document.querySelector('[data-testid="assistant-fab"]');
       if (!el) return { missing: true, hits: [] };
