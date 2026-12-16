@@ -1,5 +1,6 @@
 // 2026-10-25 R3 复查：助手热门推荐是否改用后端 sort=popular（临时脚本，不计入 19 套件）
 const { chromium } = require('playwright');
+const { waitFor } = require('./wait_helpers');
 const BASE = 'http://localhost:5173';
 const API = 'http://localhost:8080';
 const results = [];
@@ -9,7 +10,12 @@ async function loginRole(page, tid) {
   await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
   await page.click('[data-testid="' + tid + '"]');
   await page.waitForURL((u) => !u.pathname.endsWith('/login'), { timeout: 10000 });
-  await page.waitForTimeout(700);
+  // F-3：等登录后布局与内容区渲染完成（原固定 700ms）
+  await waitFor(page, () => {
+    const layout = document.querySelector('.layout-root');
+    const main = document.querySelector('.layout-main');
+    return !!layout && !!main && (main.innerText || '').trim().length > 0 && !document.querySelector('.login-page');
+  }, null, { timeout: 15000 }).catch(() => {});
 }
 (async () => {
   const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP localhost 127.0.0.1'] });
@@ -23,7 +29,8 @@ async function loginRole(page, tid) {
   console.log('后端 popular 前 3:', JSON.stringify(apiTop));
   await loginRole(page, 'quick-login-librarian');
   await page.click('[data-testid="assistant-fab"]');
-  await page.waitForTimeout(600);
+  // F-3：等助手快捷问题按钮出现（原固定 600ms）；超时不抛错，仍走后续兜底输入路径
+  await page.locator('.quick-chip').first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
   const chips = await page.locator('.quick-chip').allTextContents();
   console.log('快捷问题:', JSON.stringify(chips));
   let asked = false;
@@ -35,7 +42,11 @@ async function loginRole(page, tid) {
     await page.keyboard.press('Enter');
     asked = true;
   }
-  await page.waitForTimeout(2500);
+  // F-3：等助手回复完成（“正在查…”气泡消失且机器人气泡 ≥2 条），原固定 2500ms；超时不抛错，仍按原断言判失败
+  await waitFor(page, () => {
+    const bubbles = document.querySelectorAll('.msg--bot .msg-bubble');
+    return bubbles.length >= 2 && !document.querySelector('.msg-thinking');
+  }, null, { timeout: 10000 }).catch(() => {});
   const bot = (await page.locator('.msg--bot .msg-bubble').last().textContent().catch(() => '')) || '';
   console.log('助手回答:', bot.replace(/\s+/g, ' ').slice(0, 200));
   pass('R1 助手能回答热门推荐', asked && bot.indexOf('《') >= 0, 'len=' + bot.length);

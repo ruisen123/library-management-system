@@ -31,6 +31,7 @@
 //      否则会算出十几像素的假偏移。
 // ---------------------------------------------------------------------------
 const { chromium } = require('playwright');
+const { waitFor, frames, poll } = require('./wait_helpers');
 
 const ADMIN_PAGES = ['/dashboard', '/user-manage', '/category-manage', '/publisher-manage', '/notice-manage',
   '/operation-log', '/rule-config', '/book-manage', '/borrow-record', '/fine-manage', '/borrow-handle', '/profile'];
@@ -39,6 +40,24 @@ const BASE = 'http://localhost:5173';
 
 const results = [];
 const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); console.log((cond ? '  [PASS] ' : '  [FAIL] ') + name + (detail ? '  ' + detail : '')); };
+
+// F-3：等路由页渲染稳定——内容区有内容、无可见加载遮罩、可见表格已有数据行或空态，再等两帧布局落定
+const waitPageSettled = async (page, timeout = 15000) => {
+  await waitFor(page, () => {
+    const main = document.querySelector('.layout-main');
+    if (!main || (main.innerText || '').trim().length === 0) return false;
+    const masks = [...document.querySelectorAll('.el-loading-mask')].filter((m) => m.offsetWidth > 0 || m.offsetHeight > 0);
+    if (masks.length > 0) return false;
+    const tables = [...main.querySelectorAll('.el-table')].filter((t) => t.offsetWidth > 0 || t.offsetHeight > 0);
+    for (const t of tables) {
+      const hasRow = !!t.querySelector('.el-table__body tbody tr');
+      const hasEmpty = !!t.querySelector('.el-table__empty-block');
+      if (!hasRow && !hasEmpty) return false;
+    }
+    return true;
+  }, null, { timeout }).catch(() => {});
+  await frames(page, 2);
+};
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
@@ -52,7 +71,8 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
     await page.waitForSelector('[data-testid="quick-login-' + who + '"]', { timeout: 60000 });
     await page.click('[data-testid="quick-login-' + who + '"]');
     await page.waitForURL(u => !u.pathname.endsWith('/login'), { timeout: 30000 });
-    await page.waitForTimeout(1800);
+    // F-3：等登录后布局与内容区渲染完成（原固定 1800ms）
+    await waitPageSettled(page);
   };
 
   // 单页采集：一个 evaluate 取全所有需要的量
@@ -196,14 +216,19 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   const walk = async (pages) => {
     for (const u of pages) {
       await page.goto(BASE + u, { waitUntil: 'networkidle' });
-      await page.waitForTimeout(1700);
+      // F-3：等页面内容与表格渲染稳定（原固定 1700ms）
+      await waitPageSettled(page);
       merge(await collect(), u);
       // 卡片 hover（每页第一个）
       const card = await page.$('.libms-card');
       if (card) {
         const before = await card.evaluate(e => getComputedStyle(e).boxShadow);
         await card.hover();
-        await page.waitForTimeout(200);
+        // F-3：等卡片 hover 后 box-shadow 发生变化（原固定 200ms）；超时不抛错，仍按原断言判 HOVER-BROKEN
+        await waitFor(page, (b) => {
+          const el = document.querySelector('.libms-card');
+          return !!el && getComputedStyle(el).boxShadow !== b;
+        }, before, { timeout: 1500 }).catch(() => {});
         const after = await card.evaluate(e => getComputedStyle(e).boxShadow);
         await page.mouse.move(0, 0);
         if (before === after) agg.cards.push({ radius: 'HOVER-BROKEN', pad: '', border: '', shadow: '', tr: '' });
@@ -320,7 +345,8 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   // 借还页必须有：未选读者/图书时「确认借出」是禁用态，是 F2 的唯一稳定样本来源
   for (const u of ['/user-manage', '/book-manage', '/notice-manage', '/fine-manage', '/borrow-handle']) {
     await page.goto(BASE + u, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(1500);
+    // F-3：等页面内容与表格渲染稳定（原固定 1500ms）
+    await waitPageSettled(page);
     // F1：每种语义色的 link 按钮各取一个测 hover
     const kinds = await page.evaluate(() => {
       const seen = {};
@@ -337,7 +363,8 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
       const sig = () => el.evaluate(e => { const s = getComputedStyle(e); return [s.color, s.backgroundColor, s.opacity, s.filter, s.textDecorationLine, s.boxShadow].join('|'); });
       const before = await sig();
       await el.hover();
-      await page.waitForTimeout(180);
+      // F-3：轮询等 link 按钮 hover 样式变化（原固定 180ms）；超时不抛错，仍按原断言判 deadLinks
+      await poll(async () => (await sig()) !== before, { timeout: 1500, interval: 50 });
       const after = await sig();
       await page.mouse.move(0, 0);
       linkProbe.push({ page: u, kind: k, changed: before !== after });
@@ -412,7 +439,9 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
   // operation-log 种子只有 3 条（跑过回归才会变 10 行），不能拿来当稳定样本。
   for (const u of ['/borrow-record', '/book-manage']) {
     await page.goto(BASE + u, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(1600);
+    // F-3：等页面与表格渲染稳定（原固定 1600ms）；超时不抛错，仍走下方「样本不足」判失败
+    await waitPageSettled(page);
+    await waitFor(page, () => document.querySelectorAll('.el-table__body tbody tr').length > 0, null, { timeout: 5000 }).catch(() => {});
     const rowCount = await page.locator('.el-table__body tbody tr').count();
     if (rowCount < 5) {
       // 样本不足会假绿（行少扫不出过渡），必须显式判失败而不是跳过
@@ -443,13 +472,17 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
     const y0 = bb0.y + bb0.height / 2;
     const yN = bbN.y + bbN.height / 2;
     await page.mouse.move(x, y0);
-    await page.waitForTimeout(30);
+    // F-3：原固定 30ms → 等 2 帧，让鼠标首帧生效并保持采样节奏
+    await frames(page, 2);
     // 24 步 × 14ms ≈ 60Hz 真实鼠标；steps 一次性插值会跳行、压低复现率，不要换回去
     for (let i = 1; i <= 24; i++) {
       await page.mouse.move(x, y0 + ((yN - y0) * i) / 24);
-      await page.waitForTimeout(14);
+      // F-3：原固定 14ms → 每步等 1 帧（≈16.7ms@60Hz），保持逐帧鼠标节奏
+      await frames(page, 1);
     }
-    await page.waitForTimeout(350);
+    // F-3：原固定 350ms → 等采样循环再多收 20 帧（≈0.33s，覆盖 0.25s 淡出过渡）
+    const sampled = await page.evaluate(() => window.__hoverSamples.length);
+    await waitFor(page, (n) => window.__hoverSamples.length >= n, sampled + 20, { timeout: 3000 }).catch(() => {});
     const hov = await page.evaluate(() => {
       const counts = window.__hoverSamples.map((a) => a.filter((v) => v !== null).length);
       return {
@@ -483,7 +516,8 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
     const scrollPages = ['/book-manage', '/user-manage', '/fine-manage'];
     for (const u of scrollPages) {
       await page.goto(BASE + u, { waitUntil: 'networkidle' });
-      await page.waitForTimeout(1700);
+      // F-3：等页面与表格渲染稳定（原固定 1700ms）
+      await waitPageSettled(page);
       const pre = await page.evaluate(() => {
         const t = document.querySelector('.el-table');
         if (!t) return { err: 'no table' };
@@ -510,9 +544,14 @@ const ok = (cond, name, detail) => { results.push({ pass: !!cond, name }); conso
       await page.mouse.move(pre.cx, pre.cy);
       for (let i = 0; i < 12; i++) {
         await page.mouse.wheel(pre.maxScroll, 0);
-        await page.waitForTimeout(40);
+        // F-3：原固定 40ms → 每步等 2 帧（≈33ms@60Hz），保持滚轮节奏
+        await frames(page, 2);
       }
-      await page.waitForTimeout(500);
+      // F-3：原固定 500ms → 等横向滚动到位（scrollLeft 达到 maxScroll-2）；超时不抛错，仍按原断言判定
+      await waitFor(page, (max) => {
+        const w = document.querySelector('.el-scrollbar__wrap');
+        return !!w && w.scrollLeft >= max - 2;
+      }, pre.maxScroll, { timeout: 3000 }).catch(() => {});
       const post = await page.evaluate(async () => {
         const wrap = document.querySelector('.el-scrollbar__wrap');
         const ths = [...document.querySelectorAll('.el-table__header th')];
