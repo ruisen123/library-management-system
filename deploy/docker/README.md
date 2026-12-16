@@ -1,4 +1,4 @@
-> **交付安全（2026-10-25）**：`deploy/docker/.env` 已移出交付目录（备份在 `.workbuddy/backup/2026-10-25-P1修复二轮/docker.env`），**运行前必须 `cp .env.example .env` 并填入真实口令**。不要把备份里的 `.env` 再拷回交付包。
+> **安全提示**：`deploy/docker/.env` 不入库、不外发；运行前必须 `cp .env.example .env` 并填入真实口令（`.env` 已在 `.gitignore` 中）。不要把生产 `.env` 放进任何交付包。
 
 # LibMS 容器化部署（deploy/docker）
 

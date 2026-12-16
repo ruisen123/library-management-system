@@ -1,0 +1,41 @@
+name: 功能建议 / 扩展需求
+description: 提一个新功能、新模块或定制方向的建议
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        维护者不承诺长期维护或响应时间；新功能请先开 Issue 讨论方向，确认后再提 PR（见 CONTRIBUTING.md）。
+  - type: textarea
+    id: need
+    attributes:
+      label: 你想解决什么问题 / 什么场景
+      description: 说清使用场景与痛点（不一定要先说实现方案）
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你设想的做法（可选）
+      description: 例如改哪块规则、加什么模块/页面/通知类型；也可参考 docs/21_扩展点地图.md
+  - type: dropdown
+    id: area
+    attributes
+    label: 涉及领域
+    options:
+      - 借还/续借/罚金/预约规则
+      - 通知/提醒
+      - 目录/检索/统计/导出
+      - 权限/账号/安全
+      - 界面/体验
+      - 部署/性能/运维
+      - 文档
+      - 其他
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: 自检
+      options:
+        - label: 我知道项目当前是单实例单体、无微服务（docs/23），建议不要求引入服务发现/消息队列/K8s 等
+        - label: 我能接受维护者按时间与兴趣决定是否处理（无 SLA）

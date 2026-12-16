@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# LibMS 操作日志清理脚本（Linux）—— 落实 O4 开放项（operation_log 无清理策略，见 内部资料/36_系统审查报告_第十六轮.md）
+# LibMS 操作日志清理脚本（Linux）—— 按保留天数清理 operation_log（默认 180 天）
 # 作用：删除 create_time 早于 RETENTION_DAYS（默认 180 天）的审计日志，控制表体积与查询退化。
 # 用法：
 #   1. 手动执行：        bash log_cleanup.sh
@@ -21,7 +21,7 @@ DB_USERNAME="${DB_USERNAME:-root}"
 DB_PASSWORD="${DB_PASSWORD:-<你的数据库密码>}"
 DB_NAME="${DB_NAME:-library_db}"
 
-# ---- 保留天数（默认 180 天，与 内部资料/33_性能与容量提升建议书.md 一致）----
+# ---- 保留天数（默认 180 天）----
 RETENTION_DAYS="${RETENTION_DAYS:-180}"
 
 SQL="DELETE FROM operation_log WHERE create_time < NOW() - INTERVAL ${RETENTION_DAYS} DAY;"

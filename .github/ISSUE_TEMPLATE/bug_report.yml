@@ -1,0 +1,54 @@
+name: 问题报告（Bug）
+description: 报告使用/部署/开发中遇到的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        - 请先看 README、docs/18（开发与测试导览）与 docs/14（运维手册）的常见问题。
+        - 安全问题请勿在此公开，按 SECURITY.md 私下报告。
+        - 维护者不承诺响应时间，感谢理解。
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / 期望什么
+      description: 尽量给复现步骤、实际结果与期望结果
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / 提交
+      description: Release 标签或 commit（如 v1.0.2 / 25caa5b）
+    validations:
+      required: true
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: 部署方式
+      options:
+        - Docker Compose
+        - 本地开发（mvn / npm run dev）
+        - 一键启动.bat
+        - 其他
+  - type: textarea
+    id: env
+    attributes:
+      label: 环境
+      description: 操作系统、Docker 版本、Node/JDK/MySQL 版本、浏览器、内存/CPU（如 2C4G）
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图 / 报错原文
+      description: docker compose logs、浏览器控制台报错等（注意去掉口令、令牌与个人信息）
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 自检
+      options:
+        - label: 已确认不是安全漏洞（安全漏洞会按 SECURITY.md 私下报告）
+        - label: 已去掉日志里的口令/令牌/个人隐私信息

@@ -1,250 +1,175 @@
 # LibMS 图书借阅管理系统
 
-> Spring Boot 3 + Vue 3 的 B/S 图书借阅管理系统，面向中小型图书馆，设 **系统管理员 / 图书管理员 / 读者** 三类角色。
-
 [![CI](https://github.com/ruisen123/library-management-system/actions/workflows/ci.yml/badge.svg)](https://github.com/ruisen123/library-management-system/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-覆盖图书档案、读者账号、借还办理、预约排队、逾期罚金、数据统计与运行时数据一致性巡检，形成从档案管理到借还闭环的完整链路。
+面向 **中小型图书馆 / 院系资料室 / 单位书屋** 的 B/S 图书借阅管理系统：Spring Boot 3 + Vue 3 + MySQL 8，**一条 `docker compose up` 即可运行**，也可以按文档自行改规则、加页面、加模块。
 
 ![操作演示](docs/09_demo/demo-2026-12-08b.gif)
 
 > 完整演示（含登录与读者端，52 秒）：[docs/09_demo/demo-2026-12-08b.webm](docs/09_demo/demo-2026-12-08b.webm)
->
-> 上图为 2026-12-08 第二版（UI 一致性整改后重录 · 16 秒高光 · 800×450）。此前各版（2026-12-08 凌晨版、2026-11-19 版、2026-10-28 版）已于 2026-12-16 移出仓库（归档到交付备份，git 历史可查），版本对照见 `docs/09_demo/说明.md`。
 
-## 和其他图书管理系统比，多了什么
+## 适合谁 / 不适合谁
 
-| 能力 | 做了什么 | 去哪儿核对 |
-|---|---|---|
-| **运行时数据一致性巡检** | 10 条规则 / 14 项检查，在同一个只读事务内比对库存、在借数、预约与业务记录，输出实际值、期望值与定位，只检测不自动改数据 | 上面演示的第二屏；`backend/src/main/java/com/library/audit/` |
-| **自动化回归 612 项** | 20 个套件覆盖接口、边界、安全、并发、巡检、E2E、浏览器端与 UI 一致性，每轮落盘报告 | `test/`；报告落在 `test/artifacts/`（`audit_*.md` 每轮一份、`mail_*.md` 为邮件通道集成测试） |
-| **生成列唯一索引** | 用 STORED 生成列解决「逻辑删除后唯一约束仍然撞车」的问题，4 张表落地 | `docs/04_数据库设计.sql`（搜 `uk_isbn`） |
-| **密码指纹令牌失效** | 令牌里带密码摘要，改密后旧令牌立即失效，无需服务端会话表 | `AuthServiceImpl`、`JwtUtils`、`AuthInterceptor` |
+| 适合 | 不适合（当前版本的设计边界） |
+|---|---|
+| 单馆、单实例部署；管理员 + 图书管理员 + 读者三类角色 | 多馆/多租户、需要按馆隔离数据的 SaaS |
+| 期望简单部署、愿意按文档自己微调的单位或个人 | 需要开箱即用的商业级运维支持与长期维护承诺 |
+| 藏书从几百到数万册、日常借还几十到上百笔/天 | 需要条码枪、校园统一认证、在线支付、短信/微信通知的完整商业系统（这些**没有实现**，需要自行扩展） |
+| 愿意用 1–4 个 CPU 核、2–8 GB 内存的小型服务器/小主机 | 强依赖高可用、多实例负载均衡的场景（当前是单实例；限流与令牌黑名单在进程内存） |
+
+界面语言：简体中文。代码与文档均可自行 fork 修改（MIT）。
 
 ## 功能特性
 
-| 模块 | 主要内容 |
+| 模块 | 能力 |
 |---|---|
-| 图书档案 | 分类 / 出版社 / 图书维护，封面上传，Excel 批量导入（模板下载 + 逐行错误明细），热门借阅排行 |
-| 读者与账号 | 三角色权限，自助注册（按 IP 与全站双窗口限流），借阅额度（可借数 / 欠费阈值 / 证件有效期），冻结与重置密码 |
-| 借还办理 | 借书、还书、续借；并发场景防超借（条件更新同时约束库存与读者额度），逾期罚金与赔偿 |
-| 预约排队 | 无可借副本时排队，到书通知，待取 7 天由定时任务回收，库存变动自动顺延队列 |
-| 站内通知与邮件 | 到书 / 到期 / 逾期 / 欠费 / 证件将到期提醒；通知表兼作邮件 outbox（认领式发送 + 指数退避重试） |
-| 数据统计 | 借阅趋势、分类分布、热门排行，多 sheet Excel 报表导出 |
-| 权限与审计 | 令牌拦截 + 角色注解（未标注默认拒绝），写操作日志与业务同事务 |
+| 图书档案 | 分类 / 出版社 / 图书维护、封面上传、Excel 批量导入（模板下载 + 逐行错误明细）、热门借阅排行 |
+| 读者与账号 | 三角色权限（系统管理员 / 图书管理员 / 读者）、自助注册（按 IP 与全站双窗口限流）、借阅额度（可借数 / 欠费阈值 / 证件有效期）、冻结与重置密码 |
+| 借还办理 | 借书、还书、续借；并发防超借（数据库条件更新同时约束库存与读者额度）、逾期罚金与赔偿 |
+| 预约排队 | 预约取书保留期、到期自动回收 + 管理员手动触发；借书/续借与预约资格联动 |
+| 检索与报表 | 图书检索、借阅统计、热门排行、Excel 报表导出（4 个 sheet） |
+| 站内通知 / 邮件 | 消息中心 + 顶栏铃铛；邮件通道默认关闭（outbox 表驱动，配好 SMTP 后可开启） |
+| 数据一致性巡检 | 10 条规则 / 14 项检查，只读事务内核对库存、在借数、预约、罚金等；只检测定位不自动改数据（管理员在数据总览页执行） |
+| 安全 | JWT 令牌（`token` 请求头）、BCrypt、密码指纹使改密后旧令牌失效、登录防爆破、服务端登出（单实例内存黑名单）、`@RequireRole` 默认拒绝 |
 
 ## 技术栈
 
 | 层 | 选型 |
 |---|---|
-| 后端 | Java 21 · Spring Boot 3.2.5 · MyBatis-Plus 3.5.5 · JWT(jjwt 0.12.5) · EasyExcel · Maven |
-| 前端 | Vue 3.5 · Element Plus · Pinia · Vue Router 4 · ECharts · Vite 6 |
+| 后端 | Java 21 · Spring Boot 3.2.5 · MyBatis-Plus 3.5.5 · JWT (jjwt 0.12.5) · EasyExcel 3.3.4 · Maven |
+| 前端 | Vue 3.5 · Element Plus · Pinia · Vue Router 4 · ECharts 6.1 · Vite 6 |
 | 数据库 | MySQL 8.0（10 张表 / 19 个 CHECK 约束） |
-| 部署 | Docker Compose（MySQL + 后端 + Nginx 前端，一条命令拉起） |
+| 部署 | Docker Compose（MySQL + 后端 + Nginx 前端），默认只暴露前端端口 |
+| 测试 | JUnit 5 · Vitest · Python 黑盒回归 · Playwright 浏览器测试 |
 
-规模：15 个控制器 / 60 个接口 / 17 个前端页面。
-
-## 快速开始
-
-### 方式一：Docker 一键部署（最快）
+## 快速开始（Docker，推荐）
 
 ```bash
 cd deploy/docker
-cp .env.example .env      # 填入 MYSQL_ROOT_PASSWORD / MYSQL_PASSWORD / JWT_SECRET
+cp .env.example .env
+# 编辑 .env：至少填 MYSQL_ROOT_PASSWORD、MYSQL_PASSWORD、JWT_SECRET（≥32 字节随机串）
 docker compose up -d --build
 ```
 
-浏览器访问 http://localhost:8088 ，用演示账号 `admin / 123456` 登录。
+- 浏览器打开 <http://localhost:8088>，演示账号 **admin / 123456**。
+- 首次构建会拉取/构建镜像（Maven 构建后端、npm 构建前端），视网络约 3–10 分钟；MySQL 首次初始化约 1–2 分钟，三容器均 `healthy` 后即可登录（`docker compose ps`）。
+- 端口由 `WEB_PORT` 控制（默认 8088）；Windows 上若落在系统保留端口段，改成 9088 等即可。
+- 重置演示数据：`docker compose down -v`（会清空 MySQL 卷与上传卷）。
 
-> `JWT_SECRET` 至少 32 字节，留空时 compose 会直接报错退出（避免用公开占位值启动）。
-> 端口由 `WEB_PORT` 控制；Windows 上若 8088 落在系统保留端口段导致绑不上，改成 9088 等未占用端口即可。
+> ⚠️ **演示账号 `admin / 123456` 仅用于本地体验**。任何可被他人访问的部署，请先：
+> 1. 在 `.env` 里换成强口令与随机 `JWT_SECRET`（`.env` 不入库、不外发）；
+> 2. 登录后立即修改 `admin` 密码，并停用/删除不需要的演示读者账号（步骤见 `docs/14_运维与故障处置手册.md` 与 `SECURITY.md`）；
+> 3. 在前端前面加 HTTPS 反向代理，不要直接暴露 3306/8080。
 
-### 方式二：本地运行
+常见问题（拉镜像慢、端口占用、`JWT_SECRET` 报错、初始化慢、如何改端口等）见 [docs/从零开始运行手册.md](docs/从零开始运行手册.md) 与 [docs/14_运维与故障处置手册.md](docs/14_运维与故障处置手册.md)。
 
-前置：JDK 21、Maven、Node.js 20.19+（或 22.13+）、MySQL 8.0。
+## 本地开发运行
 
-**1) 导入数据库**（建库 + 10 张表 + 演示数据，脚本可重复执行）
+前置：**JDK 21**、**Maven 3.8+**、**Node.js 22.13+**（依赖要求 node ≥22）、**MySQL 8.0**。
 
 ```bash
+# 1) 导入数据库（建库 + 10 张表 + 演示数据；可重复执行）
 mysql -u root -p --default-character-set=utf8mb4 < docs/04_数据库设计.sql
-```
 
-`--default-character-set=utf8mb4` 不能省，否则导入中文会报 `ERROR 1406: Data too long`。
-
-**2) 启动后端**（端口 8080）
-
-```bash
+# 2) 启动后端（端口 8080）
 cd backend
 mvn clean package -DskipTests
-# Windows 用 set，macOS / Linux 用 export
-set DB_USERNAME=root
-set DB_PASSWORD=你的MySQL密码
-set JWT_SECRET=一串至少32字节的随机字符
+# 以下凭据只通过环境变量注入；Windows 用 set，macOS/Linux 用 export
+export DB_USERNAME=root
+export DB_PASSWORD=你的MySQL密码
+export JWT_SECRET=至少32字节的随机字符串
 java -jar target/libms-backend-1.0.0.jar
-```
 
-**3) 启动前端**（端口 5173）
-
-```bash
+# 3) 启动前端（端口 5173；另开终端）
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-浏览器访问 http://localhost:5173 。
+浏览器打开 <http://localhost:5173>。Windows 也可双击根目录 `一键启动.bat`（首次会要求 `.env.local` 里的数据库口令并自动生成随机密钥；仅限本机演示）。
 
-> 数据库口令与 JWT 密钥**只能**通过环境变量注入：`application.yml` 不提供默认值，缺失时后端启动即失败。这是刻意的 fail-fast，用来避免生产环境误用默认口令。
+## 配置（`.env` / 环境变量）
 
-### 方式三：Windows 一键启动
+| 变量 | 说明 | 默认 |
+|---|---|---|
+| `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` / `MYSQL_USER` | 容器内 MySQL 的 root / 应用账号（Docker 部署必填前两个） | — |
+| `MYSQL_DATABASE` | 库名，**保持 `library_db`**（`docs/04_数据库设计.sql` 内写死了库名） | `library_db` |
+| `WEB_PORT` | 对外访问端口（仅前端发布该端口） | `8088` |
+| `JWT_SECRET` | JWT 签名密钥（≥32 字节）；缺失时后端/Compose 直接报错退出，是刻意的 fail-fast | — |
+| `JWT_EXPIRE` | 令牌有效期（毫秒） | `86400000`（24 小时） |
+| `CORS_ALLOWED_ORIGIN` | 允许的前端来源，逗号分隔；同源反代时可不改 | 按 `WEB_PORT` 生成 |
+| `APP_TRUST_FORWARDED_HEADER` | 信任反代写入的 `X-Forwarded-For`（限流/审计 IP 用） | `true`（容器） |
+| `APP_API_DOCS_ENABLED` | 是否开放 `/doc.html`、`/v3/api-docs` | `false` |
+| `MAIL_ENABLED` / `MAIL_HOST` / `MAIL_PORT` / `MAIL_USERNAME` / `MAIL_PASSWORD` … | 邮件通道（默认关闭，站内通知照常可用） | 关闭 |
+| `FILE_UPLOAD_DIR` | 上传目录（封面） | 相对启动目录 `./upload`；容器内 `/app/upload` |
 
-双击根目录的 `一键启动.bat`。脚本会自动读取同目录的 `.env.local`（首次运行时自动生成，内含数据库口令与**随机生成的** `JWT_SECRET`；该文件已被 `.gitignore` 排除，不进仓库），然后依次拉起后端与前端。
+完整列表、邮件/反向代理/TLS 建议见 [docs/14_运维与故障处置手册.md](docs/14_运维与故障处置手册.md) 与 [deploy/部署说明.md](deploy/部署说明.md)。
 
-## 容器镜像
+## 想改点什么？
 
-推送 `backend/` 或 `frontend/` 改动时，Actions 会自动构建并推送到 GitHub Container Registry（已公开，无需登录即可拉取）：
+- **[docs/17_定制指南.md](docs/17_定制指南.md)**：改借期、续借天数、默认可借上限、日罚金、预约保留天数、品牌/文案、种子数据——每项写明 `文件:行号`、改动影响、改完要跑哪些测试。
+- **[docs/20_如何新增一个模块.md](docs/20_如何新增一个模块.md)**：按一个真实模块走完“后端 6 个文件 + 前端 2 个文件 + 路由 + 测试”的 10 步。
+- **[docs/21_扩展点地图.md](docs/21_扩展点地图.md)**：加字段、加通知类型、加巡检规则、加报表、加页面分别要动哪里。
+- **[docs/16_架构与代码导览.md](docs/16_架构与代码导览.md)**：模块图、请求链路、认证机制、读代码路线。
 
-- `ghcr.io/ruisen123/library-management-system-backend:latest`
-- `ghcr.io/ruisen123/library-management-system-frontend:latest`
+## 测试
 
 ```bash
-docker pull ghcr.io/ruisen123/library-management-system-backend:latest
-docker pull ghcr.io/ruisen123/library-management-system-frontend:latest
+# 前端检查与单测（Node 22.13+）
+cd frontend
+npm run lint:check
+npm run test:unit        # Vitest
+npm run build
+
+# 后端测试（73 项：纯逻辑 + 集成；集成测试用独立库 library_db_junit，不碰 library_db）
+cd backend
+mvn -B test
+
+# 全量黑盒回归（20 个 Python 套件 + 浏览器套件；需要先起后端与前端，详见 docs/18_开发与测试导览.md）
+# 后端以 DB_NAME=library_db_test 启动（绝不触碰演示库 library_db），前端 5173
+LIBMS_TEST_DB=library_db_test PYTHONIOENCODING=utf-8 python test/run_all.py --browser
 ```
 
-> 镜像按 `linux/amd64` 构建；ARM 设备（Apple Silicon、ARM 服务器）拉取时加 `--platform linux/amd64`。
->
-> 这两个镜像**不能单独运行**——后端需要 MySQL，前端需要后端。要跑起完整系统仍用 `deploy/docker/docker-compose.yml`（MySQL + 后端 + Nginx 前端三个容器）；单拉镜像只适合排障或二次开发。
+最短反馈环、单套件运行方式与常见失败解释见 [docs/18_开发与测试导览.md](docs/18_开发与测试导览.md)。
+
+## 性能与容量
+
+- 当前版本是**单实例**：限流（注册 5 次/60 分钟·IP、全站 200 次/60 分钟）、令牌黑名单、预约过期扫描互斥都在进程内存里；不支持多实例共享。
+- 最低配置、负载模型、指标与“怎么在你自己的机器上复跑压测”见 **[docs/22_性能口径与压测指南.md](docs/22_性能口径与压测指南.md)**（三档参考环境的实测数据在完成后回填到该文档；本 README 不写脱离环境的性能数字）。
+- 不做微服务/多实例负载均衡；为什么、何时才需要，以及真实会遇到的瓶颈与首选解法见 [docs/23_架构选择与演进路线.md](docs/23_架构选择与演进路线.md)。
+
+## 文档地图
+
+完整索引见 [docs/README.md](docs/README.md)。常用入口：
+
+| 文档 | 内容 |
+|---|---|
+| [docs/从零开始运行手册.md](docs/从零开始运行手册.md) | 从安装 MySQL 到登录的完整步骤（Docker 与本地） |
+| [docs/14_运维与故障处置手册.md](docs/14_运维与故障处置手册.md) | 备份/恢复、误删找回、换机迁移、忘记管理员密码、故障对照 |
+| [docs/16_架构与代码导览.md](docs/16_架构与代码导览.md) · [docs/18_开发与测试导览.md](docs/18_开发与测试导览.md) | 代码结构、请求链路、测试矩阵 |
+| [docs/17_定制指南.md](docs/17_定制指南.md) · [docs/20_如何新增一个模块.md](docs/20_如何新增一个模块.md) · [docs/21_扩展点地图.md](docs/21_扩展点地图.md) | 改规则、加模块、扩展点 |
+| [docs/19_升级与迁移.md](docs/19_升级与迁移.md) | 版本升级、`deploy/sql/` 迁移脚本、回滚 |
+| [docs/22_性能口径与压测指南.md](docs/22_性能口径与压测指南.md) · [docs/23_架构选择与演进路线.md](docs/23_架构选择与演进路线.md) | 性能口径与演进边界 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) | 参与开发与报告安全问题 |
+| [docs/02](docs/02_系统定义与功能规划.md)–[docs/07](docs/07_前后端联调说明.md) | 需求/业务流程、数据库设计、设计总览、UI 风格、前后端联调 |
 
 ## 目录结构
 
 ```
-backend/    Spring Boot 后端（Java 21，Maven，controller/service/mapper/audit）
-frontend/   Vue 3 前端（Vite，views 下 17 个页面）
-docs/       数据库脚本、设计与联调文档、从零运行手册、界面截图、演示素材（09_demo/）
-test/       自动化回归（Python 黑盒套件 + Playwright 浏览器套件）与 CI 结构断言
-deploy/     部署脚本、SQL 迁移与 Docker Compose
-.github/    CI 工作流
+backend/      Spring Boot 3 后端（controller / service / mapper / entity / dto / vo / audit / config…）
+frontend/     Vue 3 前端（views / components / api / router / stores / utils）
+deploy/       部署文档、Nginx 配置、启停/备份/清理脚本、Docker Compose、SQL 升级补丁
+docs/         使用 / 开发 / 定制 / 运维 / 架构 / 性能文档
+test/         Python 回归套件、浏览器测试、性能脚本、测试夹具与说明
+一键启动.bat  Windows 本地演示用一键启动（需本机 JDK 21 / Node 22.13+ / MySQL 8）
 ```
 
-## 测试
+## 项目状态与维护声明
 
-分四层，职责不重叠：
-
-| 层 | 覆盖内容 | 入口 |
-|---|---|---|
-| **Java 单元测试** | 34 项纯逻辑：LIKE 通配符转义、JWT 生成/篡改/过期/启动自检、巡检规则契约、统一响应封装、注册限流窗口、全局异常处理分码（业务失败 500 / 系统异常 503）；不起 Spring 容器、不连数据库 | `cd backend && mvn test -Dtest='!*IntegrationTest'` |
-| **Java 集成测试** | 39 项核心不变量：借书扣库存/额度/防重复借阅、并发抢最后一册仅一笔成功、还书回补与图书或读者已删时的整笔回滚、逾期罚金、续借四种拒绝、预约排队与顺延（24 项）；注册防提权/重复校验、登录防爆破与锁定、**密码指纹改密后旧令牌立即失效**、拦截器 401/403、**服务端登出令牌吊销**、**multipart 登录前 401 / 超限前 413 守卫**（15 项）；真实 MySQL 测试库 `library_db_junit` + Spring 上下文，不触碰 `library_db` | `cd backend && mvn test`（需本机 MySQL） |
-| **前端单元测试** | 19 项（Vitest，3 个文件）：枚举字典映射与兜底、Blob 下载文件名解析/错误拦截/ObjectURL 释放、用户会话 store（localStorage 恢复与损坏兜底、登录/注册/登出时服务端吊销与本地清态、未缴罚金与待取预约计数） | `cd frontend && npm run test:unit` |
-| **自动化回归** | 20 个套件 / 612 项断言：接口、边界、安全、并发、巡检、E2E、浏览器端与 UI 一致性 | `LIBMS_TEST_DB=library_db_test python test/run_all.py --browser`（后端须 `DB_NAME=library_db_test` 启动） |
-
-> 分开的理由：Java 测试在几十秒内保护核心不变量与安全机理（`mvn test` 同时跑 34 项纯逻辑 + 39 项集成测试；CI 的「构建与结构断言」job 起 MySQL 8.0 service 执行）；前端单测覆盖不依赖浏览器的纯逻辑；Python 黑盒验证「系统在真实请求下的行为」，需要已启动的后端与前端。
-
-```bash
-# 回归使用专用测试库 library_db_test：后端以 DB_NAME=library_db_test 启动，绝不触碰演示库 library_db
-# PowerShell: $env:DB_NAME="library_db_test"; $env:LIBMS_TEST_DB="library_db_test"；bash: export ...
-LIBMS_TEST_DB=library_db_test python test/run_all.py --browser
-```
-
-判定标准是退出码为 0、通过数可解析且与注册的期望数一致；每轮报告写入 `test/artifacts/`。
-
-> **口径说明**：612 是「断言条数」，不是「测试用例数」，也不是代码覆盖率。一个用例可能贡献多条断言，同一场景的多个断言也不等于多个独立场景。本项目没有接 JaCoCo 之类的覆盖率工具——主测试是 Python 黑盒 + Playwright，产生不了 Java 覆盖率，硬接会得到一个与真实覆盖无关的数字。判断测试强度请看各套件的覆盖范围（接口 / 边界 / 安全 / 并发 / 巡检 / E2E / 浏览器 / UI 一致性），而不是只看总数。
-
-> **隔离护栏（2026-12-16）**：回归只重置专用测试库 `LIBMS_TEST_DB`（推荐 `library_db_test`），默认拒绝指向 `library_db`（确需重置演示库要再设 `LIBMS_TEST_DB_ALLOW_MAIN=1`）；未设置时预检与 `reset_seed()` 直接拒绝执行；预检还会用临时探测账号登录，确认 8080 后端确实连着同一个测试库。
-
-**CI 覆盖范围**（`.github/workflows/ci.yml`，每次 push 触发）：
-
-- `构建与结构断言`：起 MySQL 8.0 service 跑 `mvn -B package`（34 项单元测试 + 39 项集成测试，集成测试自建 `library_db_junit`）、`npm ci`（不再有 `|| npm install` 兜底）、`npm run lint:check`（eslint **0 error 0 warning** 门禁）、`npm run test:unit`（Vitest 19 项）、前端构建，以及 `test/ci_structure_check.py`——把本文档里的 15 / 60 / 17 / 10 四个数字与代码绑定，任一处对不上就失败
-- `全量回归（含 UI 一致性）`：ubuntu runner 上起 MySQL 8.0 service（`MYSQL_DATABASE=library_db_test`、`LIBMS_TEST_DB=library_db_test`、后端 `DB_NAME=library_db_test`）、构建并启动后端 jar、起 vite dev server、安装 Playwright，跑 `test/run_all.py --browser`
-
-CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 4 套件 65 项另计，含 2026-12-10 新增的 `gap_guard_test` 12 项断言盲区守卫）。本机历史报告见 `test/artifacts/`。
-
-## 实测性能
-
-数据来自 `test/perf/bench_api.py`，原始报告见 `test/artifacts/bench_api_20261024_2310.md`（2026-10-24 实测）。
-
-**响应时间**（预热 5 次 + 采样 20 次取均值）
-
-| 场景 | 数据量 | 耗时 | 指标 |
-|---|---|---|---|
-| 用户登录 | 常规 | 74.0 ms | ≤ 500 ms |
-| 用户列表分页 | 常规 | 25.6 ms | ≤ 500 ms |
-| 月度借阅趋势聚合 | 万级 | 34.1 ms | ≤ 500 ms |
-| 借阅热度排行 TOP10 | 万级 | 19.8 ms | ≤ 500 ms |
-| 在借记录查询（返回 5 万条） | 万级 | 26.1 ms | ≤ 500 ms |
-| 图书关键词中缀检索（返回 1 万条） | 万级 | 27.4 ms | ≤ 500 ms |
-
-**并发容量**（每接口 300 次请求，错误数均为 0）
-
-| 并发 | 接口 | QPS | P95 | P99 |
-|---|---|---|---|---|
-| 50 | 统计总览查询 | 1574.7 | 32.9 ms | 39.1 ms |
-| 50 | 借阅记录查询 | 1436.1 | 37.5 ms | 47.5 ms |
-| 50 | 图书列表查询 | 1328.6 | 43.1 ms | 50.4 ms |
-| 10 | 用户登录 | 134.8 | 89.3 ms | 91.6 ms |
-
-**一致性巡检开销**（10 条规则 / 14 项检查，万级数据）
-
-| 规则 | 耗时 |
-|---|---|
-| R1 库存自洽（JOIN 改写） | 98 ms |
-| R10a–R10d 已删数据族 | 57–59 ms |
-| **14 项串行合计** | **约 925 ms** |
-
-> 「万级」= 1 万图书 + 5 万借阅记录。原始报告未记录测试机硬件配置，横向对比时请留意这一点。
-
-## 开发过程
-
-`test/artifacts/` 现存 **96 份** `audit_*.md` 与 **8 份** `mail_*.md`（合计 104 份，报告本体共 **0.43 MB**；该目录 24.8 MB 里其余体积是截图、xlsx 等测试产物，不是报告）。
-
-之所以有这么多份：每次改动后都跑一遍全量回归并把报告落盘，而不是攒到最后一次性验证。这些报告也可反向核对——某轮修了哪个缺陷、当时断言数是多少，都能在对应的报告里查到。
-
-> 目录说明里写的保留策略是「只留最近 10 份 `audit_*.md`」，2026-11-02 执行过一次（112 → 10）；此后每轮新报告只新增、没有再按策略清理，所以累积到现在 96 份。真要瘦身时按该目录 `README.md` 的命令执行，**动手前先看那里的「被引用、不能删」清单**——设计文档、门禁脚本与 `docs/13` 各引用了其中几份当证据。
-
-
-## 文档
-
-- `docs/从零开始运行手册.md` —— 从安装 MySQL 到浏览器登录的完整步骤（0 基础可照抄）
-- `docs/04_数据库设计.sql` —— 建库建表脚本 + 种子数据，含 CHECK 约束与生成列唯一索引
-- `docs/07_前后端联调说明.md` —— 接口约定与联调说明
-- `deploy/docker/README.md` —— 容器部署、端口排查与数据卷说明
-- `docs/14_运维与故障处置手册.md` —— **装好之后怎么维护**：备份/恢复实测步骤、误删数据找回（含唯一索引冲突的正确处理）、换机迁移、故障对照表、**管理员忘记密码时怎么恢复**、断电与异常关闭后怎么处理
-- `docs/15_交付验收报告.md` —— **这套系统能不能交出去**：按「管理员会遇到的 8 件事」逐条给结论与实测证据，附已知不足清单与自验步骤
-
-## 说明
-
-- 演示账号 `admin / 123456` 来自种子数据，正式使用前请修改。
-- 接口文档（Knife4j）默认关闭，需要时显式设置 `APP_API_DOCS_ENABLED=true`。
-- 邮件通道默认关闭（`MAIL_ENABLED=false`），关闭时站内通知照常工作。
-
-## 依赖安全说明
-
-仓库启用了 Dependabot。2026-10-31 对 14 条告警逐条核定并处置（全部 dismiss）：
-
-- **vite / esbuild / postcss-selector-parser / brace-expansion**（11 条）：开发期构建工具（devDependencies）及其传递依赖，不进入 `vite build` 产物。
-- **follow-redirects**（2 条）：axios 的 Node 适配器传递依赖；浏览器构建使用 fetch/XHR 适配器，实测 `frontend/dist` 中该包代码 **0 处**（`maxRedirects` 仅为 axios 通用配置项名）。
-- **echarts 5.6.0**（1 条，medium）：唯一进入产物的依赖；图表配置全部硬编码于前端，不接受外部输入，计划后续升级 6.x。
-
-生产运行形态为 Docker Compose + Nginx 静态托管，**不启动 vite dev server**，上述开发期依赖的漏洞在交付形态下不可达。
-
-**截至 2026-11-04 本机实测**（`npm audit --json`）：全量 **20 条（3 high / 17 moderate，0 critical）**，`npm audit --omit=dev` 生产依赖 **2 条（1 high / 1 moderate：echarts、follow-redirects）**。新增条目集中在 eslint 链的开发期依赖（`eslint`、`glob`、`minimatch`、`flat-cache` 等），同样不进 `vite build` 产物。
-
-上列 **14 条**为 2026-10-31 GitHub Dependabot 的告警口径，与本机 npm 告警库不同步（前者按 GitHub Advisory 库、后者按本机 `npm audit` 时的公告快照），两个数字不互相替代。
-
-**2026-12-08 GitHub 侧复验**（`GET /repos/ruisen123/library-management-system/dependabot/alerts?state=open`）：**5 条 open —— 1 critical / 3 high / 1 medium**，逐条落在上文已论证的两类里，**无一进入构建产物**：
-
-| 包 | 严重度 | 引入链 | 实际暴露面 |
-|---|---|---|---|
-| cross-spawn ×3 | critical + high ×2 | eslint（devDependencies，`dev: true`） | 只在开发机跑 lint 时存在；`frontend/dist` 中 `cross-spawn`/`child_process` 命中 **0** |
-| glob ×1 | medium | rimraf（devDependencies，`dev: true`） | 同上，产物命中 **0** |
-| follow-redirects ×1（1.16.0） | high | axios 的 Node http adapter | 浏览器走 XHR/fetch 适配器；产物中 `follow-redirects` 命中 **0**，仅 `maxRedirects` 作为 axios 通用配置项名出现 1 处；本项目 `test/` 无 `require('axios')`，无 Node 端调用 |
-
-复验命令（可重跑）：`grep -r "follow-redirects\|cross-spawn\|child_process" frontend/dist` → 0 命中；`node -e "const p=require('./package-lock.json').packages; console.log(p['node_modules/cross-spawn'].dev, p['node_modules/glob'].dev)"` → `true true`。
-
-**处置结论：本轮不升级。** 理由与代价：升级 cross-spawn/glob 要连带把 eslint、rimraf 抬大版本（回归风险与本次交付无关）；follow-redirects 的漏洞只在 Node 端 axios 适配器路径生效，而本项目前端是浏览器应用、测试脚本不用 axios。唯一进入产物的仍是 `echarts 5.6.0`（图表配置硬编码、不接受外部输入），计划与 vite 一并升级到 6.x。
-
-**2026-12-10 起暂停自动 PR**：为让交付前的仓库保持干净，`.github/dependabot.yml` 四个 ecosystem（npm backend / npm frontend / maven / github-actions）的 `open-pull-requests-limit` 已置 **0**——不再自动开依赖升级 PR。此前累积的 5 个 PR（#19 axios / #20 element-plus / #21 vue / #24 mybatis-plus / #25 playwright）已关闭、对应分支已删除，仓库当前 **open PR = 0**、远程分支仅 `master`。**安全告警不受影响**（仍走 security updates 通道），升级方案同上；需要恢复自动升级时把 `open-pull-requests-limit` 改回 1~3 即可。核查命令：`git ls-remote --heads origin` 与 `GET /repos/ruisen123/library-management-system/pulls?state=open`。
-
-**2026-12-16 依赖治理 C 方案（当前状态）**：前端依赖已完成最小修复升级——`vitest` 2.1.9→4.1.12、`vite` 5.4.21→6.4.6、`echarts` 5.6.0→6.1.0、`eslint` 8.57.1→10.17.0（配 `eslint-plugin-vue` 10.13.0 / `@vue/eslint-config-prettier` 10.2.0 / `@eslint/js` 10.0.1 / `globals` 17.15.0 / `vue-eslint-parser` 10.5.1，ESLint 配置由 `.eslintrc.cjs` 迁移为 flat config `eslint.config.js`），`npm audit fix` 升级 `follow-redirects` 1.16.3、`cross-spawn` 7.1.2、`brace-expansion` 5.1.5、`postcss-selector-parser` 7.2.1、`semver` 7.8.6。本机实测：`npm audit` 与 `npm audit --omit=dev` 均 **0 条**；`npm ci` 可复现；`npm run lint:check` 0 error 0 warning；`npm run test:unit` 3 文件 19/19；`npm run build` 通过；全量回归 20/20 套件 612 项 + 专项 4/4 65 项（报告 `test/artifacts/audit_20261216_213200.md`）；后端 `mvn -B test` 73/73。GitHub Dependabot 复核与完整记录见 `内部资料/2026-12-16_依赖治理C方案/README.md`。
+- 本项目源自个人毕业设计，现作为开源项目持续打磨；当前版本见 GitHub Releases。
+- **这是一个个人维护的项目，不承诺长期维护**：不提供 SLA、不保证响应时间、不保证每个 Issue/PR 都会被处理，也不提供商业支持或公共在线演示。是否处理、何时处理由维护者视情况自行决定。
+- 使用本软件产生的任何后果由部署/使用方自行承担（详见 [LICENSE](LICENSE) 与 [SECURITY.md](SECURITY.md)）。公开或生产使用前请完成上文的安全事项。
 
 ## 许可
 
