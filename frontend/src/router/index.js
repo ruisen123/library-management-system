@@ -217,7 +217,7 @@ export function resetDynamicRoutes() {
 // —— 全局前置守卫 ——
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('token')
-  let user = {}
+  let user
   try {
     user = JSON.parse(localStorage.getItem('user') || '{}')
   } catch (e) {

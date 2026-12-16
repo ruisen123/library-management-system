@@ -38,7 +38,7 @@
 | 层 | 选型 |
 |---|---|
 | 后端 | Java 21 · Spring Boot 3.2.5 · MyBatis-Plus 3.5.5 · JWT(jjwt 0.12.5) · EasyExcel · Maven |
-| 前端 | Vue 3.5 · Element Plus · Pinia · Vue Router 4 · ECharts · Vite 5 |
+| 前端 | Vue 3.5 · Element Plus · Pinia · Vue Router 4 · ECharts · Vite 6 |
 | 数据库 | MySQL 8.0（10 张表 / 19 个 CHECK 约束） |
 | 部署 | Docker Compose（MySQL + 后端 + Nginx 前端，一条命令拉起） |
 
@@ -243,6 +243,8 @@ CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 4 套件 
 **处置结论：本轮不升级。** 理由与代价：升级 cross-spawn/glob 要连带把 eslint、rimraf 抬大版本（回归风险与本次交付无关）；follow-redirects 的漏洞只在 Node 端 axios 适配器路径生效，而本项目前端是浏览器应用、测试脚本不用 axios。唯一进入产物的仍是 `echarts 5.6.0`（图表配置硬编码、不接受外部输入），计划与 vite 一并升级到 6.x。
 
 **2026-12-10 起暂停自动 PR**：为让交付前的仓库保持干净，`.github/dependabot.yml` 四个 ecosystem（npm backend / npm frontend / maven / github-actions）的 `open-pull-requests-limit` 已置 **0**——不再自动开依赖升级 PR。此前累积的 5 个 PR（#19 axios / #20 element-plus / #21 vue / #24 mybatis-plus / #25 playwright）已关闭、对应分支已删除，仓库当前 **open PR = 0**、远程分支仅 `master`。**安全告警不受影响**（仍走 security updates 通道），升级方案同上；需要恢复自动升级时把 `open-pull-requests-limit` 改回 1~3 即可。核查命令：`git ls-remote --heads origin` 与 `GET /repos/ruisen123/library-management-system/pulls?state=open`。
+
+**2026-12-16 依赖治理 C 方案（当前状态）**：前端依赖已完成最小修复升级——`vitest` 2.1.9→4.1.12、`vite` 5.4.21→6.4.6、`echarts` 5.6.0→6.1.0、`eslint` 8.57.1→10.17.0（配 `eslint-plugin-vue` 10.13.0 / `@vue/eslint-config-prettier` 10.2.0 / `@eslint/js` 10.0.1 / `globals` 17.15.0 / `vue-eslint-parser` 10.5.1，ESLint 配置由 `.eslintrc.cjs` 迁移为 flat config `eslint.config.js`），`npm audit fix` 升级 `follow-redirects` 1.16.3、`cross-spawn` 7.1.2、`brace-expansion` 5.1.5、`postcss-selector-parser` 7.2.1、`semver` 7.8.6。本机实测：`npm audit` 与 `npm audit --omit=dev` 均 **0 条**；`npm ci` 可复现；`npm run lint:check` 0 error 0 warning；`npm run test:unit` 3 文件 19/19；`npm run build` 通过；全量回归 20/20 套件 612 项 + 专项 4/4 65 项（报告 `test/artifacts/audit_20261216_213200.md`）；后端 `mvn -B test` 73/73。GitHub Dependabot 复核与完整记录见 `内部资料/2026-12-16_依赖治理C方案/README.md`。
 
 ## 许可
 
