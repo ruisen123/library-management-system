@@ -14,15 +14,18 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 
 # ---------- 路径与环境 ----------
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 仓库根（test/ 的上级）
 SEED_SQL = os.path.join(PROJECT_ROOT, "docs", "04_数据库设计.sql")
-# 回归测试会 DROP 并重建数据库，必须由调用方显式声明 LIBMS_TEST_DB=<库名> 才允许执行
-# （见 reset_seed 护栏）。未声明时 DB_NAME 仍取默认值，只影响只读查询，不会触发任何 DROP。
+# 回归测试会 DROP 并重建数据库，必须由调用方显式声明专用测试库 LIBMS_TEST_DB=<库名>
+# （推荐 library_db_test），默认拒绝指向开发/演示库 library_db（见 test_db_guard）。
+# 未声明时 DB_NAME 取 library_db_test，只影响只读查询，不会触发任何 DROP。
+MAIN_DB_NAME = "library_db"
 _TEST_DB_ENV = os.environ.get("LIBMS_TEST_DB", "").strip()
-DB_NAME = _TEST_DB_ENV or "library_db"
+DB_NAME = _TEST_DB_ENV or "library_db_test"
 DB_USER = "root"
 DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")  # 可用环境变量覆盖（默认本地测试口令，见运行手册）
 DB_HOST = os.environ.get("LIBMS_DB_HOST", "").strip()  # 留空=沿用 mysql 客户端默认（本机 socket/localhost）
@@ -118,19 +121,42 @@ def db_one(sql):
     return db_multi(sql)
 
 
+def db_exec(sql):
+    """在 DB_NAME 上执行写语句（INSERT/UPDATE/DELETE 等）；返回 (ok, 说明)。"""
+    exe = mysql_exe()
+    if exe is None:
+        return False, "未找到 mysql 客户端"
+    try:
+        r = subprocess.run(mysql_args(exe) + ["--default-character-set=utf8mb4", "-e",
+                              f"USE `{DB_NAME}`; " + sql],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        if r.returncode == 0:
+            return True, ""
+        return False, (r.stderr or "").strip()[:200]
+    except Exception as e:
+        return False, str(e)
+
+
 def test_db_guard():
     """reset_seed 的前置护栏：返回 (允许重置的库名, 拒绝原因)。
 
-    只有显式设置环境变量 LIBMS_TEST_DB=<库名> 时才允许 DROP/重建该库；
-    未设置或库名非法一律拒绝（不执行任何 DDL/DML），避免误跑回归把开发库清空。
+    规则（2026-12-16 加固）：
+      1) 必须显式设置 LIBMS_TEST_DB=<专用测试库名>，推荐 library_db_test；
+      2) 默认拒绝指向开发/演示库 library_db——回归永远不该 DROP 演示库；
+         确需重置 library_db 必须再显式设置 LIBMS_TEST_DB_ALLOW_MAIN=1（双重确认）；
+      3) 库名只允许字母/数字/下划线。
     """
     name = os.environ.get("LIBMS_TEST_DB", "").strip()
     if not name:
-        return None, ("未显式声明测试库：拒绝 DROP/重建。若确认要重置，请先设置环境变量 "
-                      "LIBMS_TEST_DB=library_db（PowerShell: $env:LIBMS_TEST_DB='library_db'；"
-                      "bash: export LIBMS_TEST_DB=library_db）后重试")
+        return None, ("未显式声明测试库：拒绝 DROP/重建。请设置专用测试库环境变量 "
+                      "LIBMS_TEST_DB=library_db_test（PowerShell: $env:LIBMS_TEST_DB='library_db_test'；"
+                      "bash: export LIBMS_TEST_DB=library_db_test）后重试")
     if not re.fullmatch(r"[A-Za-z0-9_]+", name):
         return None, f"LIBMS_TEST_DB 非法（只允许字母/数字/下划线）：{name!r}"
+    if name == MAIN_DB_NAME and os.environ.get("LIBMS_TEST_DB_ALLOW_MAIN", "").strip() != "1":
+        return None, ("LIBMS_TEST_DB 不得指向开发/演示库 library_db：请改用专用测试库 "
+                      "library_db_test（后端也须以 DB_NAME=library_db_test 启动）。"
+                      "确需重置 library_db 请同时设置 LIBMS_TEST_DB_ALLOW_MAIN=1")
     return name, ""
 
 
@@ -167,15 +193,24 @@ def reset_seed():
         return False, f"种子重置异常：{e}"
 
 
-def baseline_ok():
-    """校验 10 表计数是否等于种子基线；mysql 不可用返回 None，全部相符返回 []。"""
+def baseline_ok(retries=3):
+    """校验 10 表计数是否等于种子基线；mysql 不可用返回 None，全部相符返回 []。
+
+    单个查询偶发返回空串（2026-12-16 全量回归实测：刚重建库后 fine_record 读到空串，
+    导致首套件被误判基线不符而跳过）时重试几次，避免一次瞬态读空把整轮回归打红。
+    """
     bad = []
     for table, want in BASELINE.items():
         got = db_one(f"SELECT COUNT(*) FROM {table};")
+        tries = 1
+        while got in (None, "") and tries < retries:
+            time.sleep(0.5)
+            got = db_one(f"SELECT COUNT(*) FROM {table};")
+            tries += 1
         if got is None:
             return None
         if got != str(want):
-            bad.append(f"{table}={got}(期望{want})")
+            bad.append(f"{table}={got!r}(期望{want})")
     return bad
 
 

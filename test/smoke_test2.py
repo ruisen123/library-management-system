@@ -19,7 +19,7 @@ PASS = 0
 FAIL = 0
 TMP = {}  # 记录临时创建的数据 id 供清理
 DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")  # 可用环境变量覆盖（默认本地测试口令，见运行手册）
-DB_NAME = os.environ.get("LIBMS_DB_NAME", "library_db")  # 隔离库运行时由环境变量覆盖
+DB_NAME = (os.environ.get("LIBMS_TEST_DB") or os.environ.get("LIBMS_DB_NAME") or "library_db_test")  # 测试库名由 LIBMS_TEST_DB 指定（专用库，不碰 library_db）
 
 
 def db_one(sql):

@@ -60,9 +60,7 @@ jobs:
         run: python3 test/ci_structure_check.py
 
   regression:
-    # 2026-12-08：原写死「585 项」已漂移（run_all 现有 20 个套件，含 2026-12-08 新增的
-    #   browser_ui_consistency）。job 名不再写死总数——数字随套件增删必然再漂，而 README 与
-    #   结构断言才是口径的真源。
+    # job 名不写死套件/断言总数：数字随套件增删必漂，README 与结构断言才是口径真源
     name: 全量回归（含 UI 一致性）
     # Dependabot 的依赖升级 PR 只跑构建与单测，不跑全量回归（节省 Actions 时间）
     if: github.actor != 'dependabot[bot]'
@@ -73,7 +71,8 @@ jobs:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: '123456'
-          MYSQL_DATABASE: library_db
+          # 回归只操作专用测试库 library_db_test，绝不指向开发/演示库 library_db
+          MYSQL_DATABASE: library_db_test
         ports:
           - 3306:3306
         options: >-
@@ -82,7 +81,7 @@ jobs:
           --health-timeout=5s
           --health-retries=12
     env:
-      LIBMS_TEST_DB: library_db
+      LIBMS_TEST_DB: library_db_test
       LIBMS_DB_HOST: 127.0.0.1
       LIBMS_DB_PORT: '3306'
       LIBMS_DB_PWD: '123456'
@@ -103,10 +102,7 @@ jobs:
         with:
           node-version: '20'
       - name: 安装 MySQL 客户端
-        # 2026-12-08：原写法 `apt-get update && apt-get install -y mysql-client` 从 CI #53 起连续失败，
-        # 而 CI #52（c572983，12-03）同一步是通的——期间 ci.yml 未改动，是 ubuntu-latest 镜像滚动升级
-        # 导致包名/apt 源漂移。改为多级回退：update 失败不阻断（`|| true`），install 依次尝试常见包名，
-        # 最后用 `mysql --version` 明确验证，避免"装了个寂寞"却在后面才炸。
+        # ubuntu-latest 镜像滚动升级会导致默认包名漂移：多候选回退安装，最后显式校验 mysql --version
         run: |
           sudo apt-get update -y || true
           ok=0
@@ -144,6 +140,7 @@ jobs:
         env:
           DB_HOST: 127.0.0.1
           DB_PORT: '3306'
+          DB_NAME: library_db_test
           DB_USERNAME: root
           DB_PASSWORD: '123456'
           JWT_SECRET: LibMS-CI-SecretKey-OnlyForTest-0123456789abcdef

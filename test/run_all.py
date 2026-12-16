@@ -8,8 +8,10 @@
     python test/run_all.py --list             # 列出套件清单
 
 行为：
-    1. 预检（LIBMS_TEST_DB 护栏 / mysql / 后端 8080 / 可选前端 5173）；不满足时给出明确指引并退出码 2
-    2. 每个套件运行前自动重置种子（DROP+CREATE+导入 docs/04，受 LIBMS_TEST_DB 护栏约束）——不再依赖人工纪律
+    1. 预检（LIBMS_TEST_DB 护栏 / mysql / 后端 8080 / 可选前端 5173 / 后端确实连到测试库）；
+       不满足时给出明确指引并退出码 2
+    2. 每个套件运行前自动重置种子（DROP+CREATE+导入 docs/04）；**只动专用测试库
+       （LIBMS_TEST_DB，推荐 library_db_test），默认拒绝指向 library_db**——不再依赖人工纪律
     3. 逐套件执行、解析"通过/失败"计数、记录耗时与尾部输出（含全部 [FAIL]/[SKIP] 行）
     4. 汇总打印 + 报告落盘 test/artifacts/audit_YYYYMMDD_HHMMSS.md（报告头含代码指纹）
     5. 任何套件失败（含主口径或专项）→ 退出码 1；全绿 → 0；环境缺失 → 2
@@ -24,11 +26,14 @@
 import argparse
 import datetime
 import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 # Windows 控制台/管道默认编码（GBK）无法编码 ✓/✗ 等符号：改用转义替换而不是抛 UnicodeEncodeError，
 # 否则预检失败时会在打印提示处崩溃、看不到真正原因（2026-12-16 实测）。
@@ -191,6 +196,38 @@ def parse_counts(suite_name, out, code):
     return (int(p.group(1)) if p else None, int(f.group(1)) if f else None)
 
 
+def backend_uses_test_db():
+    """确认 8080 后端连的正是测试库：往测试库插一个临时管理员，再调 /auth/login 看能否登录成功。
+
+    返回 (True, "") 或 (False, 原因)。调用前测试库已由 reset_seed() 重置为种子态；
+    探测账号与登录留痕会在第一个套件开跑前的 reset_seed()/收尾重置中被清掉。
+    """
+    ok, msg = C.db_exec(
+        "INSERT INTO sys_user (username, password, real_name, role, gender, phone, status, borrowed_count) "
+        "SELECT 'libms_db_probe', password, '测试库探测', 'ADMIN', 0, '13800009990', 1, 0 "
+        "FROM sys_user WHERE id = 1;")
+    if not ok:
+        return False, f"无法在测试库 {C.DB_NAME} 写入探测账号：{msg}"
+    body = json.dumps({"username": "libms_db_probe", "password": "123456"}).encode("utf-8")
+    req = urllib.request.Request("http://localhost:8080/auth/login", data=body, method="POST")
+    req.add_header("Content-Type", "application/json")
+    try:
+        resp = urllib.request.urlopen(req, timeout=10)
+        data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            data = json.loads(e.read().decode("utf-8"))
+        except Exception:
+            data = {}
+    except Exception as e:
+        return False, f"探测后端时出错：{e}"
+    if data.get("code") == 200:
+        return True, ""
+    return False, (f"后端 8080 未连接测试库 {C.DB_NAME}（探测账号登录失败：{str(data.get('msg'))[:60]}）。"
+                   f"请用 DB_NAME={C.DB_NAME} 重启后端后重跑，例如："
+                   f"DB_NAME={C.DB_NAME} java -jar backend/target/libms-backend-1.0.0.jar --server.port=8080")
+
+
 def run_suite(name, rel_path, kind, expect, root, need_reset=True):
     """执行单个套件，返回记录 dict。"""
     script = os.path.join(root, rel_path.replace("/", os.sep))
@@ -334,15 +371,15 @@ def main():
 
     # ---------- 预检 ----------
     problems = []
-    if C.test_db_guard()[0] is None:
-        problems.append("未显式声明测试库：回归会 DROP 并重建数据库，必须先设置环境变量 "
-                        "LIBMS_TEST_DB=library_db（PowerShell: $env:LIBMS_TEST_DB='library_db'；"
-                        "bash: export LIBMS_TEST_DB=library_db）")
+    guard_ok, guard_why = C.test_db_guard()
+    if guard_ok is None:
+        problems.append(guard_why)
     if C.mysql_exe() is None:
         problems.append("未找到 mysql 客户端（候选：mysql / C:\\Program Files\\MySQL\\...\\mysql.exe）")
     if not C.backend_ready():
-        problems.append("后端 8080 未就绪——请先启动：java -jar backend/target/libms-backend-1.0.0.jar --server.port=8080"
-                        "（环境变量 DB_USERNAME/DB_PASSWORD/JWT_SECRET 见《从零开始运行手册》）")
+        problems.append(f"后端 8080 未就绪——请先以测试库启动：DB_NAME={C.DB_NAME} java -jar "
+                        f"backend/target/libms-backend-1.0.0.jar --server.port=8080"
+                        "（DB_USERNAME/DB_PASSWORD/JWT_SECRET 见《从零开始运行手册》）")
     if args.browser and not C.frontend_ready():
         problems.append("前端 5173 未就绪（--browser 需要）——请先启动前端 dev server")
     if problems:
@@ -350,7 +387,21 @@ def main():
         for p in problems:
             print("  ✗ " + p)
         return 2
-    print(f"\n[预检通过] mysql ✓ 后端 8080 ✓" + (" 前端 5173 ✓" if args.browser else ""))
+    # 预检第 2 步：先重置测试库，再用「临时探测账号 → 登录」确认 8080 后端连的正是这个测试库
+    ok, msg = C.reset_seed()
+    if not ok:
+        print(f"\n[预检未通过]\n  ✗ 测试库 {C.DB_NAME} 重置失败：{msg}")
+        return 2
+    bad = C.baseline_ok()
+    if bad is None or bad:
+        print("\n[预检未通过]\n  ✗ 测试库重置后基线不符：" + ("不可核验" if bad is None else " ".join(bad)))
+        return 2
+    same, why = backend_uses_test_db()
+    if not same:
+        print(f"\n[预检未通过]\n  ✗ {why}")
+        return 2
+    print(f"\n[预检通过] mysql ✓ 测试库 {C.DB_NAME} ✓ 后端 8080→测试库 ✓"
+          + (" 前端 5173 ✓" if args.browser else ""))
 
     # ---------- 套件选择 ----------
     suites = list(BACKEND_SUITES)

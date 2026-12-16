@@ -16,6 +16,7 @@ BASE = "http://localhost:8080"
 PASS = 0
 FAIL = 0
 DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")  # 可用环境变量覆盖（默认本地测试口令，见运行手册）
+DB_NAME = os.environ.get("LIBMS_TEST_DB", "library_db_test")  # 测试库名由 LIBMS_TEST_DB 指定（专用库，不碰 library_db）
 
 
 def req(method, path, token=None, body=None):
@@ -48,7 +49,7 @@ def db_one(sql):
     """直查数据库返回单值；mysql 不可用返回 None（仅用于种子基线校验，M-4）。"""
     for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
         try:
-            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE library_db; " + sql],
+            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE " + DB_NAME + "; " + sql],
                                capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=15)
             if r.returncode == 0:

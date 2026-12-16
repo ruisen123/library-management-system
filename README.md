@@ -134,25 +134,26 @@ deploy/     部署脚本、SQL 迁移与 Docker Compose
 |---|---|---|
 | **Java 单元测试** | 32 项纯逻辑：LIKE 通配符转义、JWT 生成/篡改/过期/启动自检、巡检规则契约、统一响应封装、注册限流窗口；不起 Spring 容器、不连数据库 | `cd backend && mvn test -Dtest='!*IntegrationTest'` |
 | **Java 集成测试** | 24 项核心不变量：借书扣库存/额度/防重复借阅、并发抢最后一册仅一笔成功、还书回补与图书或读者已删时的整笔回滚、逾期罚金、续借四种拒绝、预约排队与顺延；真实 MySQL 测试库 `library_db_junit` + Spring 事务，不触碰 `library_db` | `cd backend && mvn test`（需本机 MySQL） |
-| **自动化回归** | 20 个套件 / 612 项断言：接口、边界、安全、并发、巡检、E2E、浏览器端与 UI 一致性 | `LIBMS_TEST_DB=library_db python test/run_all.py --browser` |
+| **自动化回归** | 20 个套件 / 612 项断言：接口、边界、安全、并发、巡检、E2E、浏览器端与 UI 一致性 | `LIBMS_TEST_DB=library_db_test python test/run_all.py --browser`（后端须 `DB_NAME=library_db_test` 启动） |
 
 > 分开的理由：Java 测试在几十秒内保护核心不变量（`mvn test` 同时跑 32 项纯逻辑 + 24 项集成测试；CI 的「构建与结构断言」job 起 MySQL 8.0 service 执行）；Python 黑盒验证「系统在真实请求下的行为」，需要已启动的后端与前端。
 
 ```bash
-# PowerShell: $env:LIBMS_TEST_DB="library_db"；bash: export LIBMS_TEST_DB=library_db
-LIBMS_TEST_DB=library_db python test/run_all.py --browser
+# 回归使用专用测试库 library_db_test：后端以 DB_NAME=library_db_test 启动，绝不触碰演示库 library_db
+# PowerShell: $env:DB_NAME="library_db_test"; $env:LIBMS_TEST_DB="library_db_test"；bash: export ...
+LIBMS_TEST_DB=library_db_test python test/run_all.py --browser
 ```
 
 判定标准是退出码为 0、通过数可解析且与注册的期望数一致；每轮报告写入 `test/artifacts/`。
 
 > **口径说明**：612 是「断言条数」，不是「测试用例数」，也不是代码覆盖率。一个用例可能贡献多条断言，同一场景的多个断言也不等于多个独立场景。本项目没有接 JaCoCo 之类的覆盖率工具——主测试是 Python 黑盒 + Playwright，产生不了 Java 覆盖率，硬接会得到一个与真实覆盖无关的数字。判断测试强度请看各套件的覆盖范围（接口 / 边界 / 安全 / 并发 / 巡检 / E2E / 浏览器 / UI 一致性），而不是只看总数。
 
-> 测试会重建 `library_db`（清空后重新导入种子），不是隔离临时库。2026-12-16 起加了护栏：未显式设置 `LIBMS_TEST_DB=library_db` 时运行器与 `reset_seed()` 会直接拒绝执行，避免误跑清库；跑之前仍请备份非种子数据。
+> **隔离护栏（2026-12-16）**：回归只重置专用测试库 `LIBMS_TEST_DB`（推荐 `library_db_test`），默认拒绝指向 `library_db`（确需重置演示库要再设 `LIBMS_TEST_DB_ALLOW_MAIN=1`）；未设置时预检与 `reset_seed()` 直接拒绝执行；预检还会用临时探测账号登录，确认 8080 后端确实连着同一个测试库。
 
 **CI 覆盖范围**（`.github/workflows/ci.yml`，每次 push 触发）：
 
 - `构建与结构断言`：起 MySQL 8.0 service 跑 `mvn -B package`（32 项单元测试 + 24 项集成测试，集成测试自建 `library_db_junit`）、`npm ci`（不再有 `|| npm install` 兜底）、`npm run lint:check`（eslint 0 error 门禁）、前端构建，以及 `test/ci_structure_check.py`——把本文档里的 15 / 59 / 17 / 10 四个数字与代码绑定，任一处对不上就失败
-- `全量回归（含 UI 一致性）`：ubuntu runner 上起 MySQL 8.0 service（`LIBMS_TEST_DB=library_db`）、构建并启动后端 jar、起 vite dev server、安装 Playwright，跑 `test/run_all.py --browser`
+- `全量回归（含 UI 一致性）`：ubuntu runner 上起 MySQL 8.0 service（`MYSQL_DATABASE=library_db_test`、`LIBMS_TEST_DB=library_db_test`、后端 `DB_NAME=library_db_test`）、构建并启动后端 jar、起 vite dev server、安装 Playwright，跑 `test/run_all.py --browser`
 
 CI 实测结果：**20/20 套件、612 项断言、0 失败**（专项 4 套件 65 项另计，含 2026-12-10 新增的 `gap_guard_test` 12 项断言盲区守卫）。本机历史报告见 `test/artifacts/`。
 

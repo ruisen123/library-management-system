@@ -22,6 +22,7 @@ from urllib.parse import quote
 BASE = "http://localhost:8080"
 MYSQL_CANDIDATES = ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe")
 DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")  # 可用环境变量覆盖（默认本地测试口令，见运行手册）
+DB_NAME = os.environ.get("LIBMS_TEST_DB", "library_db_test")  # 测试库名由 LIBMS_TEST_DB 指定（专用库，不碰 library_db）
 RESULTS = []
 
 
@@ -35,7 +36,7 @@ def db(sql):
     for cmd in MYSQL_CANDIDATES:
         for attempt in range(3):
             try:
-                r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE library_db; " + sql],
+                r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE " + DB_NAME + "; " + sql],
                                    capture_output=True, text=True, encoding="utf-8",
                                    errors="replace", timeout=20)
                 if r.returncode == 0:
