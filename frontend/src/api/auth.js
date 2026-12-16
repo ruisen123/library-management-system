@@ -11,3 +11,8 @@ export function login(data) {
 export function register(data) {
   return request.post('/auth/register', data)
 }
+
+/** 退出登录：携带当前令牌请求服务端吊销（silent：失败不弹全局错误提示，不阻塞本地退出） */
+export function logout(token) {
+  return request.post('/auth/logout', null, { headers: { token }, silent: true })
+}

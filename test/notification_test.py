@@ -230,9 +230,9 @@ _c, b = req("GET", "/notifications?page=9999&size=10", zs_t)
 check("5.2 越界页返回空列表",
       b.get("code") == 200 and ((b.get("data") or {}).get("records") or []) == [], str(b)[:80])
 _c, b = req("GET", "/notifications?page=1&size=10000", zs_t)
-check("5.3 超大 size 被收敛（不崩、不返全表）",
-      b.get("code") == 200 and int((b.get("data") or {}).get("size") or 0) == 100
-      and len((b.get("data") or {}).get("records") or []) <= 100, str(b)[:80])
+check("5.3 超大 size 被收敛到统一上限 1000（不崩、不返全表）",
+      b.get("code") == 200 and int((b.get("data") or {}).get("size") or 0) == 1000
+      and len((b.get("data") or {}).get("records") or []) <= 1000, str(b)[:80])
 _c, b = req("PUT", "/notifications/999999/read", zs_t)
 check("5.4 不存在的通知 ID 返回 404", b.get("code") == 404, str(b.get("code")))
 

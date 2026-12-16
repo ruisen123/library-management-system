@@ -106,7 +106,7 @@ test/
 
 > **⚠️ 「全绿」的前提与一次未披露的失败轮（2026-10-24 R3 独立审查补充）**：同日 22:18 那轮官方全量（`test/artifacts/audit_20261024_221845.md`，与 22:23 全绿轮**同一个 jar** `fd00839d…`）实为 **18/19、582 项** —— `e2e_full_flow` 的 2.9 / 2.9b / 7.6 因 `UPDATE_PROFILE` 留痕缺失失败。根因：e2e 当时仍用旧的资料手机号，撞上本轮新增的「手机号唯一性校验」（D-19）；把 e2e 手机号改成 `13900000003`（D-40）后 22:23 复跑才 19/19。→ **全绿的前提是「e2e 资料手机号不使用种子管理员号码」；回退测试数据或换种子状态会重现 18/19。** 这是测试数据依赖，不是产品缺陷，但必须随报告一起披露。
 
-端点覆盖：59/59 全覆盖（第 59 个 `POST /books/cover` 由 `cover_test` 专项覆盖）；新增注册/导入/导出/预约端点由 `extension_test`、`import_export_test`、`reservation_test` 与 `browser_extension` 覆盖，热门排序与读者额度由 `recommended_test` 覆盖，通知 5 个端点由 `notification_test` 覆盖。
+端点覆盖：60/60 全覆盖（`POST /books/cover` 由 `cover_test` 专项覆盖；第 60 个 `POST /auth/logout` 由 JUnit `AuthServiceIntegrationTest` 与前端 Vitest 覆盖）；新增注册/导入/导出/预约端点由 `extension_test`、`import_export_test`、`reservation_test` 与 `browser_extension` 覆盖，热门排序与读者额度由 `recommended_test` 覆盖，通知 5 个端点由 `notification_test` 覆盖。
 
 > 注（2026-12-16 更新）：`extension_test` 已改为**自包含**——自己起随机端口的临时后端 + 临时库 `library_db_exttest`（种子来自 docs/04），跑完杀进程并删临时库；不再占用共享后端的注册限流窗口，因此**不再要求排在最后，也不需要在重跑全量前重启后端**。共享的 8080 后端与主库 `library_db` 不受它影响。
 

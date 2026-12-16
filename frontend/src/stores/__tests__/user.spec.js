@@ -2,12 +2,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
-vi.mock('@/api/auth', () => ({ login: vi.fn(), register: vi.fn() }))
+vi.mock('@/api/auth', () => ({ login: vi.fn(), register: vi.fn(), logout: vi.fn() }))
 vi.mock('@/api/fine', () => ({ listFines: vi.fn() }))
 vi.mock('@/api/reservation', () => ({ listMyReservations: vi.fn() }))
 
 import { useUserStore } from '@/stores/user'
-import { login as loginApi, register as registerApi } from '@/api/auth'
+import { login as loginApi, register as registerApi, logout as logoutApi } from '@/api/auth'
 import { listFines } from '@/api/fine'
 import { listMyReservations } from '@/api/reservation'
 
@@ -61,8 +61,9 @@ describe('useUserStore 用户会话状态', () => {
     expect(localStorage.getItem('token')).toBe('t-register')
   })
 
-  it('logout 清空内存状态与 localStorage', async () => {
+  it('logout 立即清空本地状态，并用原令牌异步请求服务端吊销', async () => {
     loginApi.mockResolvedValue({ data: { token: 't1', user: READER } })
+    logoutApi.mockResolvedValue({ code: 200 })
     const store = useUserStore()
     await store.login({ username: 'reader001', password: '123456' })
     store.unpaidFineCount = 2
@@ -70,6 +71,7 @@ describe('useUserStore 用户会话状态', () => {
 
     store.logout()
 
+    expect(logoutApi).toHaveBeenCalledWith('t1')
     expect(store.token).toBe('')
     expect(store.userInfo).toEqual({})
     expect(store.isLoggedIn).toBe(false)
@@ -77,6 +79,34 @@ describe('useUserStore 用户会话状态', () => {
     expect(store.reservationReadyCount).toBe(0)
     expect(localStorage.getItem('token')).toBe(null)
     expect(localStorage.getItem('user')).toBe(null)
+  })
+
+  it('logout 服务端吊销失败时仍完成本地清态；未登录时不请求服务端', async () => {
+    loginApi.mockResolvedValue({ data: { token: 't2', user: READER } })
+    logoutApi.mockRejectedValue(new Error('network down'))
+    const store = useUserStore()
+    await store.login({ username: 'reader001', password: '123456' })
+
+    expect(() => store.logout()).not.toThrow()
+    expect(store.token).toBe('')
+    expect(localStorage.getItem('token')).toBe(null)
+
+    logoutApi.mockClear()
+    store.logout()
+    expect(logoutApi).not.toHaveBeenCalled()
+  })
+
+  it('clearSession 只清本地不发请求（供 401 拦截回调使用，避免循环）', async () => {
+    loginApi.mockResolvedValue({ data: { token: 't3', user: READER } })
+    const store = useUserStore()
+    await store.login({ username: 'reader001', password: '123456' })
+    logoutApi.mockClear()
+
+    store.clearSession()
+
+    expect(logoutApi).not.toHaveBeenCalled()
+    expect(store.token).toBe('')
+    expect(localStorage.getItem('token')).toBe(null)
   })
 
   it('updateInfo 合并更新并持久化到 localStorage', () => {

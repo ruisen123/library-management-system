@@ -19,6 +19,7 @@ import com.library.service.OperationLogService;
 import com.library.utils.IpUtils;
 import com.library.utils.JwtUtils;
 import com.library.utils.RegistrationRateLimiter;
+import com.library.utils.TokenBlacklist;
 import com.library.vo.LoginVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -55,6 +56,7 @@ public class AuthServiceImpl implements AuthService {
     private final OperationLogService operationLogService;
     private final RegistrationRateLimiter registrationRateLimiter;
     private final ApplicationEventPublisher eventPublisher;
+    private final TokenBlacklist tokenBlacklist;
 
     @Override
     public LoginVO login(LoginDTO dto) {
@@ -199,5 +201,19 @@ public class AuthServiceImpl implements AuthService {
         vo.setToken(token);
         vo.setUser(user);
         return vo;
+    }
+
+    @Override
+    public void logout(String token) {
+        if (token == null || token.isEmpty()) {
+            return;
+        }
+        Long userId = jwtUtils.getUserId(token);
+        long expireAt = jwtUtils.getExpireMillis(token);
+        if (userId == null || expireAt <= System.currentTimeMillis()) {
+            return; // 签名无效或已过期：没有可吊销的有效令牌
+        }
+        tokenBlacklist.revoke(token, expireAt);
+        operationLogService.recordBestEffort(userId, "LOGOUT", "用户退出登录，令牌已服务端吊销");
     }
 }

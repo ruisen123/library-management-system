@@ -52,8 +52,8 @@ if (useMock) {
 request.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token')
-    if (token) {
-      // 约定后端从 token 请求头读取令牌
+    if (token && !config.headers['token']) {
+      // 约定后端从 token 请求头读取令牌；调用方显式传入（如登出时本地已先清态）则不覆盖
       config.headers['token'] = token
     }
     return config
@@ -120,22 +120,31 @@ request.interceptors.response.use(
       return handleBlobResponse(response)
     }
     const res = response.data
+    const silent = !!(response.config && response.config.silent)
     // 约定业务成功码为 200
     if (res && res.code === 200) {
       return res
     }
     // 未登录/令牌过期/账号冻结（http 200 承载 401：优先展示后端细粒度提示，如"账号已冻结，请联系管理员"）
     if (res && res.code === 401) {
-      // 统一清态（本地存储 + Pinia 内存态 + 动态路由），再走路由跳转（避免 location.href 整页刷新丢失 SPA 状态）
-      clearAuthState()
-      ElMessage.error(res.msg || '登录已过期，请重新登录')
-      router.replace('/login')
+      if (!silent) {
+        // 统一清态（本地存储 + Pinia 内存态 + 动态路由），再走路由跳转（避免 location.href 整页刷新丢失 SPA 状态）
+        clearAuthState()
+        ElMessage.error(res.msg || '登录已过期，请重新登录')
+        router.replace('/login')
+      }
       return Promise.reject(toBusinessError(res))
     }
-    ElMessage.error((res && res.msg) || '操作失败')
+    if (!silent) {
+      ElMessage.error((res && res.msg) || '操作失败')
+    }
     return Promise.reject(toBusinessError(res))
   },
   async (error) => {
+    // 静默请求（如登出）失败不弹全局提示、不触发 401 跳转
+    if (error.config && error.config.silent) {
+      return Promise.reject(error)
+    }
     // Blob 请求失败时后端仍返回 JSON（如导出范围过大/无权限），把 Blob 解析回业务错误提示
     if (
       error.response &&

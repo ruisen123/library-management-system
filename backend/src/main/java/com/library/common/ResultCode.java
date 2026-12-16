@@ -9,7 +9,10 @@ import lombok.Getter;
 public enum ResultCode {
 
     SUCCESS(200, "操作成功"),
+    /** 业务规则未通过（如库存不足、状态不允许）——与系统内部异常（503）区分开 */
     FAIL(500, "操作失败"),
+    /** 未预期的系统异常兜底码：不再与业务失败共用 500 */
+    SYSTEM_ERROR(503, "系统繁忙，请稍后重试"),
     UNAUTHORIZED(401, "未登录或登录已过期"),
     FORBIDDEN(403, "没有权限执行该操作"),
     NOT_FOUND(404, "资源不存在"),

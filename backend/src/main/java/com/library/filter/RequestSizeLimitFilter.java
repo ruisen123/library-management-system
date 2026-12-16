@@ -3,10 +3,13 @@ package com.library.filter;
 import cn.hutool.json.JSONUtil;
 import com.library.common.Result;
 import com.library.common.ResultCode;
+import com.library.utils.JwtUtils;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -14,32 +17,54 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * 请求体大小守卫
+ * 请求体大小与文件上传前置守卫（Servlet Filter，先于 DispatcherServlet 的 multipart 解析执行）
  *
  * 背景：spring.servlet.multipart.max-* 只约束 multipart 上传，对 application/json 等普通请求体
  * 完全无效（Tomcat 的 maxPostSize 也只作用于表单解析）。实测 25MB JSON 仍被正常受理，
  * 存在内存/带宽型 DoS 面，故对普通请求设 1MB 上限。
- * multipart（Excel 导入）由 Spring 的 max-file-size=5MB / max-request-size=20MB 约束，
- * 不能套用 1MB 的 JSON 上限——否则 1~5MB 的合法导入文件会在进入 Controller 前被误杀。
  *
- * 说明：优先按 Content-Length 判定；对 chunked（无 Content-Length）请求，
- * 先按上限 +1 字节缓冲读取，超出上限直接拒绝，未超限则以缓冲体继续传递——
- * 此前 chunked 请求完全绕过本守卫（实测 2MB chunked 被受理进入业务层），
- * 现改为两层都覆盖，不再依赖部署层兜底。
+ * multipart（Excel 导入 / 封面上传）：上限 20MB，与 spring.servlet.multipart.max-request-size 对齐。
+ * 解析发生在 DispatcherServlet 内部、早于认证拦截器，所以这里提前做两件事：
+ *   1) Content-Length 超过 20MB 直接 413（不读请求体）；
+ *   2) 未携带有效签名令牌（缺失/伪造/过期）直接 401，不再先把大文件解析进内存或临时目录。
+ * 完整角色校验仍由 AuthInterceptor 在解析后执行。
+ *
+ * 普通请求：优先按 Content-Length 判定；对 chunked（无 Content-Length）请求，
+ * 先按上限 +1 字节缓冲读取，超出上限直接拒绝，未超限则以缓冲体继续传递。
  */
 @Component
 @Order(Integer.MIN_VALUE)
+@RequiredArgsConstructor
 public class RequestSizeLimitFilter extends OncePerRequestFilter {
 
     /** 单个请求体上限（字节）。取 1MB：远大于正常请求（公告正文上限 20000 字 ≈ 60KB），留足余量。 */
     private static final long MAX_BODY_BYTES = 1024L * 1024L;
 
+    /** multipart 请求体上限（字节），与 spring.servlet.multipart.max-request-size=20MB 对齐。 */
+    private static final long MAX_MULTIPART_BYTES = 20L * 1024L * 1024L;
+
+    private final JwtUtils jwtUtils;
+
+    /** 令牌请求头名称（与配置 jwt.header 一致） */
+    @Value("${jwt.header}")
+    private String tokenHeader;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        // 文件上传交给 Spring multipart 的 5MB/20MB 限制；普通 JSON 才适用 1MB 守卫
         String contentType = request.getContentType();
         if (contentType != null && contentType.toLowerCase().startsWith("multipart/form-data")) {
+            // 先于 multipart 解析：超限直接 413；无有效签名令牌直接 401
+            if (request.getContentLengthLong() > MAX_MULTIPART_BYTES) {
+                writeJson(response, ResultCode.PAYLOAD_TOO_LARGE.getCode(),
+                        "上传文件过大，请压缩后重试（单文件不超过 5MB）");
+                return;
+            }
+            String token = request.getHeader(tokenHeader);
+            if (token == null || token.isEmpty() || jwtUtils.getUserId(token) == null) {
+                writeJson(response, ResultCode.UNAUTHORIZED.getCode(), ResultCode.UNAUTHORIZED.getMsg());
+                return;
+            }
             chain.doFilter(request, response);
             return;
         }
@@ -66,10 +91,13 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
 
     /** 与全站契约一致：HTTP 200 承载业务码，前端只需读取 code/msg */
     private void writeTooLarge(HttpServletResponse response) throws IOException {
+        writeJson(response, ResultCode.PAYLOAD_TOO_LARGE.getCode(), ResultCode.PAYLOAD_TOO_LARGE.getMsg());
+    }
+
+    private void writeJson(HttpServletResponse response, Integer code, String msg) throws IOException {
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType("application/json;charset=UTF-8");
-        response.getWriter().write(JSONUtil.toJsonStr(Result.fail(
-                ResultCode.PAYLOAD_TOO_LARGE.getCode(), ResultCode.PAYLOAD_TOO_LARGE.getMsg())));
+        response.getWriter().write(JSONUtil.toJsonStr(Result.fail(code, msg)));
     }
 
     /** 最多读取 limit 字节（多读 1 字节用于判断是否超限），避免恶意超大 chunked 请求打满内存 */

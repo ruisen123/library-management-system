@@ -9,6 +9,7 @@ import com.library.dto.LoginDTO;
 import com.library.dto.PasswordDTO;
 import com.library.dto.RegisterDTO;
 import com.library.entity.SysUser;
+import com.library.filter.RequestSizeLimitFilter;
 import com.library.interceptor.AuthInterceptor;
 import com.library.support.TestDb;
 import com.library.support.TestDbInitializer;
@@ -24,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
@@ -37,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,6 +67,9 @@ class AuthServiceIntegrationTest {
 
     @Autowired
     private AuthInterceptor authInterceptor;
+
+    @Autowired
+    private RequestSizeLimitFilter requestSizeLimitFilter;
 
     @Autowired
     private JwtUtils jwtUtils;
@@ -312,5 +318,104 @@ class AuthServiceIntegrationTest {
         MockHttpServletResponse resp = new MockHttpServletResponse();
         assertFalse(preHandle(vo.getToken(), resp, new AdminOnlyController()));
         assertTrue(resp.getContentAsString().contains("403"));
+    }
+
+    // ---------- 服务端登出（令牌黑名单） ----------
+
+    @Test
+    @DisplayName("服务端登出：当前令牌立即失效（401），其他用户令牌不受影响，重新登录的新令牌可用")
+    void logout_revokesOnlyCurrentToken() throws Exception {
+        LoginVO admin = login("admin", "123456");
+        RegisterDTO reg = newRegister("authlo");
+        LoginVO reader = authService.register(reg);
+
+        MockHttpServletResponse before = new MockHttpServletResponse();
+        assertTrue(preHandle(reader.getToken(), before, new AnyRoleController()));
+
+        authService.logout(reader.getToken());
+
+        MockHttpServletResponse after = new MockHttpServletResponse();
+        assertFalse(preHandle(reader.getToken(), after, new AnyRoleController()), "登出后旧令牌必须被拦截");
+        assertTrue(after.getContentAsString().contains("401"));
+
+        MockHttpServletResponse adminResp = new MockHttpServletResponse();
+        assertTrue(preHandle(admin.getToken(), adminResp, new AnyRoleController()), "其他用户的令牌不受影响");
+
+        LoginVO relogin = login(reg.getUsername(), reg.getPassword());
+        assertNotEquals(reader.getToken(), relogin.getToken(), "每次签发的令牌应唯一（含 jti）");
+        MockHttpServletResponse fresh = new MockHttpServletResponse();
+        assertTrue(preHandle(relogin.getToken(), fresh, new AnyRoleController()), "重新登录的新令牌可用");
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM operation_log WHERE operation = 'LOGOUT' AND user_id = ?",
+                Integer.class, reader.getUser().getId()));
+    }
+
+    @Test
+    @DisplayName("登出幂等：空 / 非法令牌直接忽略不抛异常，拦截器对伪造令牌仍按 401 处理")
+    void logout_withInvalidOrEmptyToken_isNoop() throws Exception {
+        authService.logout(null);
+        authService.logout("");
+        authService.logout("not-a-jwt");
+
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        assertFalse(preHandle("not-a-jwt", resp, new AnyRoleController()));
+        assertTrue(resp.getContentAsString().contains("401"));
+    }
+
+    // ---------- multipart 先于解析守卫（P2-3） ----------
+
+    private MockHttpServletRequest multipartRequest(int contentLength, String token) {
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/books/import");
+        req.setContentType("multipart/form-data; boundary=----LibMSTest");
+        req.setContent(new byte[contentLength]); // Mock 请求以字节数组长度作为 Content-Length
+        if (token != null) {
+            req.addHeader(headerName, token);
+        }
+        return req;
+    }
+
+    @Test
+    @DisplayName("multipart 守卫：未携带令牌在解析前直接 401（不进入后续解析链）")
+    void multipartGuard_rejectsMissingTokenBeforeParsing() throws Exception {
+        MockHttpServletRequest req = multipartRequest(1024, null);
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        requestSizeLimitFilter.doFilter(req, resp, chain);
+
+        assertNull(chain.getRequest(), "未认证 multipart 不应进入后续解析链");
+        assertTrue(resp.getContentAsString().contains("401"));
+    }
+
+    @Test
+    @DisplayName("multipart 守卫：超过 20MB 的请求在解析前直接 413")
+    void multipartGuard_rejectsOversizedBodyBeforeParsing() throws Exception {
+        LoginVO admin = login("admin", "123456");
+        MockHttpServletRequest req = multipartRequest(21 * 1024 * 1024, admin.getToken());
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        requestSizeLimitFilter.doFilter(req, resp, chain);
+
+        assertNull(chain.getRequest());
+        assertTrue(resp.getContentAsString().contains("413"));
+    }
+
+    @Test
+    @DisplayName("multipart 守卫：有效令牌且未超限放行；伪造令牌 401")
+    void multipartGuard_allowsValidTokenWithinLimit() throws Exception {
+        LoginVO admin = login("admin", "123456");
+        MockHttpServletRequest ok = multipartRequest(1024, admin.getToken());
+        MockHttpServletResponse okResp = new MockHttpServletResponse();
+        MockFilterChain okChain = new MockFilterChain();
+        requestSizeLimitFilter.doFilter(ok, okResp, okChain);
+        assertNotNull(okChain.getRequest(), "有效令牌应放行到后续 multipart 解析");
+
+        MockHttpServletRequest bad = multipartRequest(1024, admin.getToken() + "tampered");
+        MockHttpServletResponse badResp = new MockHttpServletResponse();
+        MockFilterChain badChain = new MockFilterChain();
+        requestSizeLimitFilter.doFilter(bad, badResp, badChain);
+        assertNull(badChain.getRequest());
+        assertTrue(badResp.getContentAsString().contains("401"));
     }
 }

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { login as loginApi, register as registerApi } from '@/api/auth'
+import { login as loginApi, register as registerApi, logout as logoutApi } from '@/api/auth'
 import { listFines } from '@/api/fine'
 import { listMyReservations } from '@/api/reservation'
 import { roleText } from '@/utils/dict'
@@ -82,14 +82,23 @@ export const useUserStore = defineStore('user', () => {
     return applyAuth(res.data)
   }
 
-  /** 退出登录：清空本地与内存状态 */
-  function logout() {
+  /** 仅清本地与内存状态（不请求服务端）：用于 401 失效等令牌已不可用的场景 */
+  function clearSession() {
     token.value = ''
     userInfo.value = {}
     unpaidFineCount.value = 0
     reservationReadyCount.value = 0
     localStorage.removeItem('token')
     localStorage.removeItem('user')
+  }
+
+  /** 退出登录：先立即清本地（不等待网络），再带原令牌异步请求服务端吊销（失败静默，令牌到期自然失效） */
+  function logout() {
+    const current = token.value
+    clearSession()
+    if (current) {
+      logoutApi(current).catch(() => {})
+    }
   }
 
   /** 更新当前用户信息（个人中心修改资料后同步导航栏展示） */
@@ -111,6 +120,7 @@ export const useUserStore = defineStore('user', () => {
     login,
     register,
     logout,
+    clearSession,
     updateInfo
   }
 })

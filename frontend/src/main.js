@@ -30,7 +30,7 @@ app.use(router)
 app.use(ElLoading)
 
 // 登录失效（响应拦截器 401）时同步清理 Pinia 内存态：
-// 在入口注册回调，避免 utils/request 直接 import store 形成模块初始化环
-setUnauthorizedHandler(() => useUserStore().logout())
+// 只清本地（clearSession），不调用服务端登出接口，避免令牌无效时再次触发 401 形成循环
+setUnauthorizedHandler(() => useUserStore().clearSession())
 
 app.mount('#app')

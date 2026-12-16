@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.UUID;
 
 /**
  * JWT 工具类：负责令牌的生成、解析与校验
@@ -61,6 +62,9 @@ public class JwtUtils {
         Date now = new Date();
         Date expiration = new Date(now.getTime() + expire);
         return Jwts.builder()
+                // 每次签发唯一 jti：同一秒内重复登录/登出后重登也得到不同令牌，
+                // 服务端登出黑名单才能按"本次令牌"精确吊销而不误伤新令牌
+                .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))
                 .claim("username", username)
                 .claim("role", role)
@@ -104,5 +108,15 @@ public class JwtUtils {
     public String getPwdFingerprint(String token) {
         Claims claims = parseToken(token);
         return claims == null ? null : claims.get("pfp", String.class);
+    }
+
+    /** 读取令牌过期时间戳（毫秒）；令牌无效 / 已过期 / 缺失过期时间返回 -1（供服务端登出黑名单用） */
+    public long getExpireMillis(String token) {
+        Claims claims = parseToken(token);
+        if (claims == null) {
+            return -1L;
+        }
+        Date expiration = claims.getExpiration();
+        return expiration == null ? -1L : expiration.getTime();
     }
 }
