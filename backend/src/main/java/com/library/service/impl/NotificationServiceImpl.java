@@ -63,7 +63,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class NotificationServiceImpl implements NotificationService {
 
-    private static final int MAX_PAGE_SIZE = 100;
+    /** 与全局 MyBatis-Plus maxLimit=1000 同口径（原 100 为历史双口径，2026-12-16 统一） */
+    private static final int MAX_PAGE_SIZE = 1000;
 
     private final NotificationMapper notificationMapper;
     private final ReservationMapper reservationMapper;

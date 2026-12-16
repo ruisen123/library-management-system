@@ -1,10 +1,7 @@
 <template>
   <!-- 消息中心：读者本人的站内通知（预约到书 / 到期 / 逾期 / 罚金 / 证件到期 / 欢迎） -->
   <div class="libms-page" data-testid="notification-page">
-    <PageHeader
-      title="消息中心"
-
-    >
+    <PageHeader title="消息中心">
       <template #extra>
         <span class="notify-unread">未读 {{ unreadCount }}</span>
         <el-button
@@ -72,15 +69,15 @@
 import { ref, reactive, onMounted } from 'vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { useRouter } from 'vue-router'
-import { listNotifications, markNotificationRead, markAllNotificationsRead } from '@/api/notification'
+import {
+  listNotifications,
+  markNotificationRead,
+  markAllNotificationsRead
+} from '@/api/notification'
 import { useNotificationStore } from '@/stores/notification'
 import { useUserStore } from '@/stores/user'
 import { msg } from '@/utils/message'
-import {
-  NOTIFICATION_TYPE_MAP,
-  NOTIFICATION_TAG_MAP,
-  NOTIFICATION_LINK_MAP
-} from '@/utils/dict'
+import { NOTIFICATION_TYPE_MAP, NOTIFICATION_TAG_MAP, NOTIFICATION_LINK_MAP } from '@/utils/dict'
 
 const router = useRouter()
 const store = useNotificationStore()

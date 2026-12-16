@@ -11,6 +11,20 @@ jobs:
   build-and-check:
     name: 构建与结构断言
     runs-on: ubuntu-latest
+    services:
+      # JUnit 集成测试（BorrowServiceIntegrationTest 等）需要真实 MySQL：
+      # 测试自己建库/重置种子到 library_db_junit，不触碰 library_db
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: '123456'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -p123456 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -26,12 +40,22 @@ jobs:
           node-version: '20'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: 后端单元测试并打包（JUnit 5）
+      - name: 后端单元测试并打包（JUnit 5，含核心服务集成测试）
         working-directory: backend
+        env:
+          LIBMS_JUNIT_DB_HOST: 127.0.0.1
+          LIBMS_JUNIT_DB_PORT: '3306'
+          LIBMS_JUNIT_DB_PWD: '123456'
         run: mvn -B package
       - name: 前端依赖安装
         working-directory: frontend
-        run: npm ci || npm install
+        run: npm ci
+      - name: 前端 lint
+        working-directory: frontend
+        run: npm run lint:check
+      - name: 前端单元测试（Vitest）
+        working-directory: frontend
+        run: npm run test:unit
       - name: 前端构建
         working-directory: frontend
         run: npm run build
@@ -39,9 +63,7 @@ jobs:
         run: python3 test/ci_structure_check.py
 
   regression:
-    # 2026-12-08：原写死「585 项」已漂移（run_all 现有 20 个套件，含 2026-12-08 新增的
-    #   browser_ui_consistency）。job 名不再写死总数——数字随套件增删必然再漂，而 README 与
-    #   结构断言才是口径的真源。
+    # job 名不写死套件/断言总数：数字随套件增删必漂，README 与结构断言才是口径真源
     name: 全量回归（含 UI 一致性）
     # Dependabot 的依赖升级 PR 只跑构建与单测，不跑全量回归（节省 Actions 时间）
     if: github.actor != 'dependabot[bot]'
@@ -52,7 +74,8 @@ jobs:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: '123456'
-          MYSQL_DATABASE: library_db
+          # 回归只操作专用测试库 library_db_test，绝不指向开发/演示库 library_db
+          MYSQL_DATABASE: library_db_test
         ports:
           - 3306:3306
         options: >-
@@ -61,6 +84,7 @@ jobs:
           --health-timeout=5s
           --health-retries=12
     env:
+      LIBMS_TEST_DB: library_db_test
       LIBMS_DB_HOST: 127.0.0.1
       LIBMS_DB_PORT: '3306'
       LIBMS_DB_PWD: '123456'
@@ -81,10 +105,7 @@ jobs:
         with:
           node-version: '20'
       - name: 安装 MySQL 客户端
-        # 2026-12-08：原写法 `apt-get update && apt-get install -y mysql-client` 从 CI #53 起连续失败，
-        # 而 CI #52（c572983，12-03）同一步是通的——期间 ci.yml 未改动，是 ubuntu-latest 镜像滚动升级
-        # 导致包名/apt 源漂移。改为多级回退：update 失败不阻断（`|| true`），install 依次尝试常见包名，
-        # 最后用 `mysql --version` 明确验证，避免"装了个寂寞"却在后面才炸。
+        # ubuntu-latest 镜像滚动升级会导致默认包名漂移：多候选回退安装，最后显式校验 mysql --version
         run: |
           sudo apt-get update -y || true
           ok=0
@@ -122,6 +143,7 @@ jobs:
         env:
           DB_HOST: 127.0.0.1
           DB_PORT: '3306'
+          DB_NAME: library_db_test
           DB_USERNAME: root
           DB_PASSWORD: '123456'
           JWT_SECRET: LibMS-CI-SecretKey-OnlyForTest-0123456789abcdef
@@ -136,7 +158,7 @@ jobs:
           echo ""
       - name: 安装前端依赖
         working-directory: frontend
-        run: npm ci || npm install
+        run: npm ci
       - name: 启动前端 dev server 并等待就绪
         working-directory: frontend
         run: |

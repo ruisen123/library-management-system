@@ -25,12 +25,13 @@ BASE = "http://localhost:8080"
 PASS = 0
 FAIL = 0
 DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")
+DB_NAME = os.environ.get("LIBMS_TEST_DB", "library_db_test")  # 测试库名由 LIBMS_TEST_DB 指定（专用库，不碰 library_db）
 
 
 def db_one(sql):
     for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
         try:
-            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE library_db; " + sql],
+            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE " + DB_NAME + "; " + sql],
                                capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=15)
             if r.returncode == 0:
@@ -45,7 +46,7 @@ def db_exec(sql):
     for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
         try:
             r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "--default-character-set=utf8mb4",
-                                "-e", "USE library_db; " + sql],
+                                "-e", "USE " + DB_NAME + "; " + sql],
                                capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=20)
             return r.returncode, (r.stdout or "") + (r.stderr or "")
@@ -57,24 +58,14 @@ def db_exec(sql):
 
 
 def reset_seed():
-    """恢复种子（本套件会改额度/借还数据，结尾净零副作用）。"""
-    seed = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        "docs", "04_数据库设计.sql")
-    for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
-        try:
-            subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "--default-character-set=utf8mb4", "-e",
-                            "DROP DATABASE IF EXISTS library_db; CREATE DATABASE library_db "
-                            "DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"],
-                           capture_output=True, timeout=60)
-            with open(seed, "rb") as f:
-                r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "--default-character-set=utf8mb4",
-                                    "library_db"], stdin=f, capture_output=True, timeout=120)
-            return r.returncode == 0
-        except FileNotFoundError:
-            continue
-        except Exception:
-            return False
-    return False
+    """恢复种子（本套件会改额度/借还数据，结尾净零副作用）。
+
+    委托 _common.reset_seed()：同样受 LIBMS_TEST_DB 护栏约束，不在此处复制一份 DROP 逻辑。
+    """
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import _common as _C
+    ok, _msg = _C.reset_seed()
+    return ok
 
 
 def req(method, path, token=None, body=None):

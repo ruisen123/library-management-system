@@ -1,0 +1,36 @@
+# ============================================================
+# JUnit 集成测试配置（@ActiveProfiles("test")）
+# 独立测试库 library_db_junit：不触碰开发/演示库 library_db；
+# 连接参数可用 LIBMS_JUNIT_DB_* 环境变量覆盖（CI 指向 MySQL service 容器）。
+# ============================================================
+spring:
+  datasource:
+    url: jdbc:mysql://${LIBMS_JUNIT_DB_HOST:localhost}:${LIBMS_JUNIT_DB_PORT:3306}/${LIBMS_JUNIT_DB:library_db_junit}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${LIBMS_JUNIT_DB_USER:root}
+    password: ${LIBMS_JUNIT_DB_PWD:123456}
+  task:
+    scheduling:
+      pool:
+        size: 1
+
+jwt:
+  secret: ${LIBMS_JUNIT_JWT_SECRET:libms-junit-only-secret-key-0123456789abcdef}
+
+# 测试期间不让定时任务来抢跑（首扫推迟 1 小时 / 每日扫描改到 1 月 1 日）
+app:
+  notification:
+    reminder-cron: "0 0 0 1 1 ?"
+    email:
+      scan-ms: 3600000
+      initial-delay-ms: 3600000
+  reservation:
+    expire-scan-ms: 3600000
+    expire-initial-delay-ms: 3600000
+  # 集成测试用进程内限流器会跨用例累计注册次数，这里放宽上限（限流行为本身由 Python 套件验证）
+  register:
+    max-per-ip: 1000
+    global-max: 1000
+
+logging:
+  level:
+    com.library: warn

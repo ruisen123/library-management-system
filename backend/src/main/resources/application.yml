@@ -103,7 +103,7 @@ app:
   reservation:
     expire-scan-ms: ${APP_RESERVATION_EXPIRE_SCAN_MS:300000}        # 每 5 分钟扫描一次
     expire-initial-delay-ms: ${APP_RESERVATION_EXPIRE_DELAY_MS:60000} # 启动后 1 分钟首扫
-  # 站内通知与邮件通道（2026-10-23 推荐项）
+  # 站内通知与邮件通道
   notification:
     due-soon-days: ${APP_NOTIFY_DUE_SOON_DAYS:3}          # 到期前 N 天提醒
     card-expiring-days: ${APP_NOTIFY_CARD_EXPIRING_DAYS:30} # 借阅证到期前 N 天提醒
@@ -124,14 +124,14 @@ cors:
 
 # ---- 文件存储路径（上传文件落盘位置）----
 file:
-  # 上传目录（封面上传 2026-10-25 已启用）：相对路径随启动目录漂移，生产部署须注入绝对路径 FILE_UPLOAD_DIR
+  # 上传目录：相对路径随启动目录漂移，生产部署须注入绝对路径 FILE_UPLOAD_DIR
   upload-dir: ${FILE_UPLOAD_DIR:./upload}
 
 # ---- Knife4j 接口文档配置 ----
 knife4j:
   # 接口文档增强开关（默认开启）。
-  # ⚠️ 实测结论（2026-09-12）：本开关（以及 knife4j.production、springdoc.api-docs.enabled、
-  # springdoc.swagger-ui.enabled）**都无法关闭文档访问面**——/doc.html 由依赖内的 META-INF/resources
+  # 实测结论：本开关（以及 knife4j.production、springdoc.api-docs.enabled、
+  # springdoc.swagger-ui.enabled）都无法关闭文档访问面——/doc.html 由依赖内的 META-INF/resources
   # 静态资源提供、/v3/api-docs 由 springdoc 提供，四组开关逐一实测均仍返回 200。
   # 因此生产环境的文档面关闭放在 Nginx 层（见 deploy/nginx.conf 的「生产关闭接口文档」段）。
   enable: true

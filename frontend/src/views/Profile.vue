@@ -22,7 +22,9 @@
           <el-input :model-value="user.readerNo" disabled class="profile-readonly" />
         </el-form-item>
         <el-form-item v-if="user.role === 'READER'" label="借阅额度">
-          <span class="profile-quota">{{ user.borrowedCount || 0 }}/{{ user.borrowLimit ?? 5 }} 册</span>
+          <span class="profile-quota"
+            >{{ user.borrowedCount || 0 }}/{{ user.borrowLimit ?? 5 }} 册</span
+          >
           <span v-if="user.validUntil" class="profile-hint">
             有效期至 {{ user.validUntil }}
             <el-tag v-if="cardExpired" type="danger" size="small">已过期</el-tag>
@@ -125,8 +127,10 @@ const cardExpired = computed(() => {
   // 本地日期：toISOString 在 UTC+8 的 00:00-08:00 会返回昨天，导致过期证显示"未过期"
   const t = new Date()
   const today =
-    t.getFullYear() + '-' +
-    String(t.getMonth() + 1).padStart(2, '0') + '-' +
+    t.getFullYear() +
+    '-' +
+    String(t.getMonth() + 1).padStart(2, '0') +
+    '-' +
     String(t.getDate()).padStart(2, '0')
   return until < today
 })

@@ -1,10 +1,7 @@
 <template>
   <!-- 图书档案管理：图书列表 + 新增/编辑 + 删除 -->
   <div v-loading="loading" class="libms-page">
-    <PageHeader
-      title="图书档案管理"
-
-    />
+    <PageHeader title="图书档案管理" />
 
     <div class="page-card libms-card">
       <!-- 筛选与档案操作分区：左查询右操作，同一行内两组 -->
@@ -16,7 +13,9 @@
             clearable
             @keyup.enter="loadList"
           >
-            <template #prefix><el-icon><Search /></el-icon></template>
+            <template #prefix
+              ><el-icon><Search /></el-icon
+            ></template>
           </el-input>
           <el-select v-model="query.categoryId" placeholder="分类" clearable>
             <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
@@ -72,12 +71,7 @@
             row.price == null ? '—' : '¥' + Number(row.price).toFixed(2)
           }}</template>
         </el-table-column>
-        <el-table-column
-          prop="totalStock"
-          label="馆藏"
-          width="52"
-          class-name="cell-num"
-        />
+        <el-table-column prop="totalStock" label="馆藏" width="52" class-name="cell-num" />
         <el-table-column label="可借" width="82" class-name="cell-num">
           <template #default="{ row }">
             <!-- 与读者端同口径：待取预约占用副本，真实可借数 = stock - reservedCount -->
@@ -88,13 +82,13 @@
             <el-tag v-else type="success" size="small">{{ availableStock(row) }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column prop="borrowCount" label="累计借阅" width="80" class-name="cell-num" />
         <el-table-column
-          prop="borrowCount"
-          label="累计借阅"
-          width="80"
-          class-name="cell-num"
-        />
-        <el-table-column prop="location" label="馆藏位置" min-width="100" class-name="cell-secondary">
+          prop="location"
+          label="馆藏位置"
+          min-width="100"
+          class-name="cell-secondary"
+        >
           <template #default="{ row }">
             <span v-if="row.location">{{ row.location }}</span>
             <span v-else class="cell-empty">—</span>
@@ -228,7 +222,8 @@
                 该地址加载不出来，已回退为系统生成的封面，请检查图片地址或重新上传
               </p>
               <p class="cover-tip">
-                留空则按 ISBN 取本地封面（public/covers/&lt;isbn&gt;.jpg），仍无则由系统按书名生成渐变封面
+                留空则按 ISBN
+                取本地封面（public/covers/&lt;isbn&gt;.jpg），仍无则由系统按书名生成渐变封面
               </p>
             </div>
           </div>

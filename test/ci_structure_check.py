@@ -56,7 +56,7 @@ def main():
 
     checks = [
         ('controllers', count_controllers(), 15),
-        ('endpoints', count_endpoints(), 59),
+        ('endpoints', count_endpoints(), 60),
         ('vue_views', count_views(), 17),
         ('db_tables', count_tables(), 10),
     ]

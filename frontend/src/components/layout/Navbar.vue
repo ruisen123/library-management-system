@@ -2,7 +2,12 @@
   <!-- 顶部导航：折叠按钮 + 面包屑 + 用户下拉 -->
   <el-header class="layout-header">
     <div class="header-left">
-      <el-icon size="18" color="var(--el-color-primary)" style="cursor: pointer" @click="emit('toggle')">
+      <el-icon
+        size="18"
+        color="var(--el-color-primary)"
+        style="cursor: pointer"
+        @click="emit('toggle')"
+      >
         <Fold v-if="!collapsed" />
         <Expand v-else />
       </el-icon>

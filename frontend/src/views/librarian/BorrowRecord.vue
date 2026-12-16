@@ -1,10 +1,7 @@
 <template>
   <!-- 借阅记录查询 + 预约队列（馆员/管理员） -->
   <div v-loading="loading" class="libms-page">
-    <PageHeader
-      title="借阅记录查询"
-      subtitle="预约队列可查看排队位置并回收过期预约"
-    />
+    <PageHeader title="借阅记录查询" subtitle="预约队列可查看排队位置并回收过期预约" />
 
     <div class="page-card libms-card">
       <el-tabs v-model="tab" @tab-change="onTabChange">
@@ -17,7 +14,9 @@
               clearable
               @keyup.enter="loadList"
             >
-              <template #prefix><el-icon><Search /></el-icon></template>
+              <template #prefix
+                ><el-icon><Search /></el-icon
+              ></template>
             </el-input>
             <el-select v-model="query.status" placeholder="状态" clearable style="width: 140px">
               <el-option label="在借" :value="1" />
@@ -50,18 +49,22 @@
               show-overflow-tooltip
               class-name="cell-body"
             />
-            <el-table-column prop="borrowDate" label="借出日期" width="115" class-name="cell-secondary" />
-            <el-table-column prop="dueDate" label="应还日期" width="115" class-name="cell-secondary" />
+            <el-table-column
+              prop="borrowDate"
+              label="借出日期"
+              width="115"
+              class-name="cell-secondary"
+            />
+            <el-table-column
+              prop="dueDate"
+              label="应还日期"
+              width="115"
+              class-name="cell-secondary"
+            />
             <el-table-column label="归还日期" width="115" class-name="cell-secondary">
               <template #default="{ row }">{{ row.returnDate || '—' }}</template>
             </el-table-column>
-            <el-table-column
-              prop="renewCount"
-              label="续借次数"
-              width="90"
-
-              class-name="cell-num"
-            />
+            <el-table-column prop="renewCount" label="续借次数" width="90" class-name="cell-num" />
             <el-table-column label="状态" width="76">
               <template #default="{ row }">
                 <el-tag :type="borrowStatusTag(row.status)" size="small">{{
@@ -70,7 +73,11 @@
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty v-if="!loading" description="当前筛选条件下没有借阅记录，换个状态或日期范围试试" :image-size="120" />
+              <el-empty
+                v-if="!loading"
+                description="当前筛选条件下没有借阅记录，换个状态或日期范围试试"
+                :image-size="120"
+              />
             </template>
           </el-table>
           <div class="pager">
@@ -95,7 +102,9 @@
               clearable
               @keyup.enter="loadReservations"
             >
-              <template #prefix><el-icon><Search /></el-icon></template>
+              <template #prefix
+                ><el-icon><Search /></el-icon
+              ></template>
             </el-input>
             <el-select v-model="rQuery.status" placeholder="状态" clearable style="width: 140px">
               <el-option
@@ -132,13 +141,7 @@
               show-overflow-tooltip
               class-name="cell-body"
             />
-            <el-table-column
-              prop="queueNo"
-              label="排队序号"
-              width="100"
-
-              class-name="cell-num"
-            />
+            <el-table-column prop="queueNo" label="排队序号" width="100" class-name="cell-num" />
             <el-table-column label="状态" width="100">
               <template #default="{ row }">
                 <el-tag :type="reservationTagType(row.status)" size="small">{{
@@ -153,7 +156,12 @@
                 <span v-else>—</span>
               </template>
             </el-table-column>
-            <el-table-column prop="createTime" label="预约时间" width="170" class-name="cell-secondary" />
+            <el-table-column
+              prop="createTime"
+              label="预约时间"
+              width="170"
+              class-name="cell-secondary"
+            />
             <el-table-column label="取书截止" width="170" class-name="cell-secondary">
               <template #default="{ row }">{{ row.expireTime || '—' }}</template>
             </el-table-column>
@@ -188,7 +196,12 @@ import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { listBorrowRecords } from '@/api/borrow'
 import { listReservations, expireReservations } from '@/api/reservation'
-import { borrowStatusText, borrowStatusTag, reservationStatusText, RESERVATION_STATUS_MAP } from '@/utils/dict'
+import {
+  borrowStatusText,
+  borrowStatusTag,
+  reservationStatusText,
+  RESERVATION_STATUS_MAP
+} from '@/utils/dict'
 import { useUserStore } from '@/stores/user'
 import { msg } from '@/utils/message'
 

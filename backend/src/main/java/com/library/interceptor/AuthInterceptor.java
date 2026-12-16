@@ -31,6 +31,7 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private final JwtUtils jwtUtils;
     private final SysUserMapper sysUserMapper;
+    private final com.library.utils.TokenBlacklist tokenBlacklist;
 
     /** 令牌请求头名称（与配置 jwt.header 一致） */
     @Value("${jwt.header}")
@@ -46,6 +47,12 @@ public class AuthInterceptor implements HandlerInterceptor {
         String token = request.getHeader(header);
         if (token == null || token.isEmpty()) {
             writeJson(response, ResultCode.UNAUTHORIZED);
+            return false;
+        }
+
+        // 服务端登出吊销校验：已注销的令牌立即失效（先于解析/查库，省一次数据库查询）
+        if (tokenBlacklist.isRevoked(token)) {
+            writeJson(response, ResultCode.UNAUTHORIZED.getCode(), "登录已过期，请重新登录");
             return false;
         }
 

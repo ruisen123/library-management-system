@@ -1,10 +1,7 @@
 <template>
   <!-- 我的借阅：在借 / 预约 / 历史 / 罚金 四个页签 -->
   <div v-loading="loading" class="libms-page">
-    <PageHeader
-      title="我的借阅"
-      subtitle="罚金由馆员收款后标记已缴，缴纳后自动解除借阅限制"
-    />
+    <PageHeader title="我的借阅" subtitle="罚金由馆员收款后标记已缴，缴纳后自动解除借阅限制" />
 
     <div class="page-card libms-card">
       <el-tabs v-model="tab" data-testid="myborrow-tabs" @tab-change="onTabChange">
@@ -30,20 +27,12 @@
                 <span v-if="remainDays(row.dueDate) < 0" class="text-danger due-hint"
                   >逾期{{ -remainDays(row.dueDate) }}天</span
                 >
-                <span
-                  v-else-if="remainDays(row.dueDate) <= 7"
-                  class="text-warning due-hint"
+                <span v-else-if="remainDays(row.dueDate) <= 7" class="text-warning due-hint"
                   >剩{{ remainDays(row.dueDate) }}天</span
                 >
               </template>
             </el-table-column>
-            <el-table-column
-              prop="renewCount"
-              label="续借次数"
-              width="100"
-
-              class-name="cell-num"
-            />
+            <el-table-column prop="renewCount" label="续借次数" width="100" class-name="cell-num" />
             <el-table-column label="状态" width="100">
               <template #default="{ row }">
                 <el-tag type="warning" size="small">{{ borrowStatusText(row.status) }}</el-tag>
@@ -61,7 +50,11 @@
               </template>
             </el-table-column>
             <template #empty>
-              <el-empty v-if="!loading" description="当前没有在借图书，去书库看看有什么想读的" :image-size="120">
+              <el-empty
+                v-if="!loading"
+                description="当前没有在借图书，去书库看看有什么想读的"
+                :image-size="120"
+              >
                 <el-button type="primary" @click="goSearch">去找书</el-button>
               </el-empty>
             </template>
@@ -82,14 +75,12 @@
           <div v-if="readyReservationCount > 0" class="reserve-ready-tip">
             <el-icon class="reserve-ready-tip__icon"><BellFilled /></el-icon>
             <span
-              >有 <b>{{ readyReservationCount }}</b> 本预约已到书，请于截止日期前到馆取书，逾期将顺延给下一位</span
+              >有
+              <b>{{ readyReservationCount }}</b>
+              本预约已到书，请于截止日期前到馆取书，逾期将顺延给下一位</span
             >
           </div>
-          <el-table
-            :data="reservationList"
-            stripe
-            data-testid="myborrow-reservations-table"
-          >
+          <el-table :data="reservationList" stripe data-testid="myborrow-reservations-table">
             <el-table-column
               prop="bookTitle"
               label="书名"
@@ -176,13 +167,7 @@
             <el-table-column label="归还日期" width="130" class-name="cell-secondary">
               <template #default="{ row }">{{ row.returnDate || '—' }}</template>
             </el-table-column>
-            <el-table-column
-              prop="renewCount"
-              label="续借次数"
-              width="100"
-
-              class-name="cell-num"
-            />
+            <el-table-column prop="renewCount" label="续借次数" width="100" class-name="cell-num" />
             <el-table-column label="状态" width="110">
               <template #default="{ row }">
                 <el-tag :type="borrowStatusTag(row.status)" size="small">{{
@@ -218,7 +203,9 @@
               <span
                 >待缴 <b>{{ unpaidCount }}</b> 笔，合计
                 <b class="fine-summary__amount">¥{{ unpaidTotal }}</b
-                ><span v-if="unpaidTruncated">（合计仅统计前 {{ unpaidFines.length }} 笔）</span></span
+                ><span v-if="unpaidTruncated"
+                  >（合计仅统计前 {{ unpaidFines.length }} 笔）</span
+                ></span
               >
             </div>
             <el-tag type="warning" effect="plain" size="small">请到馆缴纳</el-tag>

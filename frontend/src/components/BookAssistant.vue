@@ -1,7 +1,12 @@
 <template>
   <!-- 图书助理：纯前端意图识别 + 调现有接口，不新增后端接口、不占路由页面 -->
   <div class="assistant-root">
-    <button class="assistant-fab" data-testid="assistant-fab" :title="'图书助理'" @click="open = true">
+    <button
+      class="assistant-fab"
+      data-testid="assistant-fab"
+      :title="'图书助理'"
+      @click="open = true"
+    >
       <el-icon :size="22"><ChatDotRound /></el-icon>
     </button>
 
@@ -14,7 +19,7 @@
       data-testid="assistant-drawer"
     >
       <div class="chat">
-        <div class="chat-list" ref="listRef">
+        <div ref="listRef" class="chat-list">
           <div v-for="(m, i) in messages" :key="i" class="msg" :class="'msg--' + m.role">
             <div class="msg-bubble" v-html="m.html"></div>
           </div>
@@ -37,7 +42,11 @@
             data-testid="assistant-input"
             @keyup.enter="ask()"
           />
-          <el-button type="primary" :disabled="thinking || !draft.trim()" data-testid="assistant-send" @click="ask()"
+          <el-button
+            type="primary"
+            :disabled="thinking || !draft.trim()"
+            data-testid="assistant-send"
+            @click="ask()"
             >发送</el-button
           >
         </div>
@@ -77,7 +86,10 @@ const quickQuestions = computed(() =>
 )
 
 function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  return String(s).replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+  )
 }
 
 function pushBot(html) {
@@ -115,10 +127,18 @@ const RULES = [
       const renewDays = cfg && cfg.renewDays != null ? cfg.renewDays : 30
       const finePerDay = cfg && cfg.finePerDay != null ? cfg.finePerDay : 0.5
       return (
-        '本馆借阅规则：<br>· 新读者默认可借 <b>' + maxBorrow + ' 册</b>（个人额度以读者档案为准）<br>' +
-        '· 借期 <b>' + borrowDays + ' 天</b><br>' +
-        '· 每册限续借 <b>1 次</b>，续借延长 ' + renewDays + ' 天<br>' +
-        '· 逾期按 <b>' + finePerDay + ' 元/天</b>计罚金<br>' +
+        '本馆借阅规则：<br>· 新读者默认可借 <b>' +
+        maxBorrow +
+        ' 册</b>（个人额度以读者档案为准）<br>' +
+        '· 借期 <b>' +
+        borrowDays +
+        ' 天</b><br>' +
+        '· 每册限续借 <b>1 次</b>，续借延长 ' +
+        renewDays +
+        ' 天<br>' +
+        '· 逾期按 <b>' +
+        finePerDay +
+        ' 元/天</b>计罚金<br>' +
         '· 欠费是否影响借阅，按个人「未缴上限」判断，可在「我的书架 → 罚金」查看'
       )
     }
@@ -131,13 +151,20 @@ const RULES = [
       if (!total) return '目前没有未缴罚金，保持得不错。'
       const records = (res.data && res.data.records) || []
       const sum = records.reduce((s, r) => s + Number(r.amount || 0), 0).toFixed(2)
-      const sumText = total > records.length
-        ? '前 ' + records.length + ' 笔合计 <b>¥' + sum + '</b>（共 ' + total + ' 笔）'
-        : '合计 <b>¥' + sum + '</b>'
+      const sumText =
+        total > records.length
+          ? '前 ' + records.length + ' 笔合计 <b>¥' + sum + '</b>（共 ' + total + ' 笔）'
+          : '合计 <b>¥' + sum + '</b>'
       return (
         (isReader.value ? '你有 ' : '当前共有 ') +
-        '<b>' + total + '</b> 笔未缴罚金，' + sumText + '。' +
-        (isReader.value ? '<br>罚金由馆员收款后标记已缴，可到「我的书架 → 罚金」查看明细。' : '<br>可在「罚金管理」里办理收款。')
+        '<b>' +
+        total +
+        '</b> 笔未缴罚金，' +
+        sumText +
+        '。' +
+        (isReader.value
+          ? '<br>罚金由馆员收款后标记已缴，可到「我的书架 → 罚金」查看明细。'
+          : '<br>可在「罚金管理」里办理收款。')
       )
     }
   },
@@ -155,7 +182,12 @@ const RULES = [
         .sort((a, b) => a.days - b.days)
       if (!risky.length) return '最近 3 天内没有到期的书，不用着急。'
       const lines = risky.slice(0, 5).map((r) => {
-        const tag = r.days < 0 ? '<b>' + -r.days + ' 天前已逾期</b>' : r.days === 0 ? '<b>今天到期</b>' : r.days + ' 天后到期'
+        const tag =
+          r.days < 0
+            ? '<b>' + -r.days + ' 天前已逾期</b>'
+            : r.days === 0
+              ? '<b>今天到期</b>'
+              : r.days + ' 天后到期'
         return '· 《' + escapeHtml(r.bookTitle) + '》' + tag
       })
       return '需要留意：<br>' + lines.join('<br>')
@@ -173,7 +205,9 @@ const RULES = [
         .sort((a, b) => Number(b.borrowCount || 0) - Number(a.borrowCount || 0))
         .slice(0, 3)
       if (!top.length) return '暂时没有可推荐的书。'
-      const lines = top.map((b, i) => (i + 1) + '. 《' + escapeHtml(b.title) + '》 借过 ' + (b.borrowCount || 0) + ' 次')
+      const lines = top.map(
+        (b, i) => i + 1 + '. 《' + escapeHtml(b.title) + '》 借过 ' + (b.borrowCount || 0) + ' 次'
+      )
       return '馆里最受欢迎的书：<br>' + lines.join('<br>')
     }
   },
@@ -186,10 +220,15 @@ const RULES = [
       const total = Number((res.data && res.data.total) || 0)
       const recs = (res.data && res.data.records) || []
       if (!total) return isReader.value ? '你当前没有在借图书。' : '当前没有在借记录。'
-      const lines = recs.slice(0, 5).map((r) => '· 《' + escapeHtml(r.bookTitle) + '》 应还 ' + r.dueDate)
+      const lines = recs
+        .slice(0, 5)
+        .map((r) => '· 《' + escapeHtml(r.bookTitle) + '》 应还 ' + r.dueDate)
       return (
-        (isReader.value ? '你当前在借 <b>' + total + '</b> 本：' : '当前共有 <b>' + total + '</b> 条在借记录，前 5 条：') +
-        '<br>' + lines.join('<br>')
+        (isReader.value
+          ? '你当前在借 <b>' + total + '</b> 本：'
+          : '当前共有 <b>' + total + '</b> 条在借记录，前 5 条：') +
+        '<br>' +
+        lines.join('<br>')
       )
     }
   }
@@ -212,7 +251,10 @@ function remainDays(dueDate) {
 function extractKeyword(q) {
   return q
     .replace(/[《》「」【】"'"'']/g, '')
-    .replace(/有没有|有吗|有没有卖|请问|帮我找一下|帮我找|帮我|我想找|我想看|想找|想借|查找|查一下|搜一下|找一下|这本书|那本书|在哪里|在哪个位置|能借吗|可以借吗/g, '')
+    .replace(
+      /有没有|有吗|有没有卖|请问|帮我找一下|帮我找|帮我|我想找|我想看|想找|想借|查找|查一下|搜一下|找一下|这本书|那本书|在哪里|在哪个位置|能借吗|可以借吗/g,
+      ''
+    )
     .replace(/[?？。！!，,]/g, '')
     .trim()
 }
@@ -227,8 +269,15 @@ async function searchBook(q) {
     // 与读者端同口径：待取预约占用副本，真实可借数 = stock - reservedCount
     const stock = Math.max(0, Number(b.stock || 0) - Number(b.reservedCount || 0))
     // v-html 插入的节点不带 data-v-xxx，scoped 样式对它无效，只能用全局类（index.css 的 .text-warning）
-    const state = stock > 0 ? '<b>可借 ' + stock + ' 本</b>' : '<span class="text-warning">已全部借出</span>'
-    return '· 《' + escapeHtml(b.title) + '》' + state + (b.location ? '，在 ' + escapeHtml(b.location) : '')
+    const state =
+      stock > 0 ? '<b>可借 ' + stock + ' 本</b>' : '<span class="text-warning">已全部借出</span>'
+    return (
+      '· 《' +
+      escapeHtml(b.title) +
+      '》' +
+      state +
+      (b.location ? '，在 ' + escapeHtml(b.location) : '')
+    )
   })
   return '找到 ' + recs.length + ' 本：<br>' + lines.join('<br>')
 }

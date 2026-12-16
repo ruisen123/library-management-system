@@ -22,6 +22,7 @@ BASE = "http://localhost:8080"
 PASS = 0
 FAIL = 0
 DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")
+DB_NAME = os.environ.get("LIBMS_TEST_DB", "library_db_test")  # 测试库名由 LIBMS_TEST_DB 指定（专用库，不碰 library_db）
 
 try:
     import _common as C
@@ -68,7 +69,7 @@ def db_one(sql):
     """直查数据库返回单值；mysql 不可用返回 None。"""
     for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
         try:
-            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-B", "-e", "USE library_db; " + sql],
+            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-B", "-e", "USE " + DB_NAME + "; " + sql],
                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
             if r.returncode == 0:
                 return r.stdout.strip()
@@ -81,7 +82,7 @@ def db_exec(sql):
     """执行写语句（仅用于测试注入/恢复/清理）；返回是否成功。"""
     for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
         try:
-            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-B", "-e", "USE library_db; " + sql],
+            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-B", "-e", "USE " + DB_NAME + "; " + sql],
                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
             return r.returncode == 0
         except Exception:

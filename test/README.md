@@ -7,23 +7,29 @@
 
 ## 1. 快速开始（三步）
 
+> **隔离约定（2026-12-16 起）**：回归只操作**专用测试库 `library_db_test`**，绝不碰开发/演示库 `library_db`。
+> 后端必须以 `DB_NAME=library_db_test` 启动；run_all 的预检会用「临时探测账号 → 登录」确认 8080 后端连的正是这个测试库，连错直接退出码 2。
+
 ```bash
 # ① 起环境（两个长驻进程；凭据见《从零开始运行手册》）
-java -jar backend/target/libms-backend-1.0.0.jar --server.port=8080   # 后端
+#    PowerShell 先设：$env:DB_NAME="library_db_test"（后端）、$env:LIBMS_TEST_DB="library_db_test"（回归）
+DB_NAME=library_db_test java -jar backend/target/libms-backend-1.0.0.jar --server.port=8080   # 后端（连测试库）
 cd frontend && npm run dev                                             # 前端（仅浏览器套件需要）
 
-# ② 一条命令跑完全部审查（运行器自动：预检 → 逐套件重置种子 → 执行 → 汇总）
-python test/run_all.py --browser
+# ② 显式声明专用测试库（不设、或指向 library_db 时预检直接拒绝执行）
+LIBMS_TEST_DB=library_db_test python test/run_all.py --browser
 
 # ③ 查看结果：控制台汇总 + 报告文件 test/artifacts/audit_YYYYMMDD_HHMMSS.md
 ```
 
 运行器退出码：`0` 全绿 / `1` 有套件失败 / `2` 环境未就绪（预检不过，看提示）。
 
-**不再需要人工逐脚本重置种子**——运行器在每个套件前自动重置（`docs/04_数据库设计.sql`），
+**不再需要人工逐脚本重置种子**——运行器在每个套件前自动重置（`docs/04_数据库设计.sql` 导入到 `library_db_test`，种子脚本里写死的 `library_db` 在导入前被替换），
 这是历史"顺序污染导致静默缩量"问题的根治方案。
 
-> ⚠️ **注意**：`reset_seed()` 会 **DROP/重建 `library_db`**（`test/_common.py:126-127`），**不是隔离临时库**；运行全量回归前先备份非种子数据。
+> ⚠️ **护栏（`test/_common.py::test_db_guard`）**：必须显式设置 `LIBMS_TEST_DB=<专用测试库>`；**默认拒绝 `library_db`**（确需重置演示库要再设 `LIBMS_TEST_DB_ALLOW_MAIN=1` 双重确认）；未设或库名非法时不执行任何 DDL/DML。
+> 各 Python 套件自己的直查库名也已改为读 `LIBMS_TEST_DB`（默认 `library_db_test`），不再写死 `USE library_db`。
+> `extension_test.py` 更彻底：自启随机端口临时后端 + 临时库 `library_db_exttest`，跑完即删，连 `library_db_test` 都不碰。
 > ⚠️ **封面专项（`test/cover_test.py`）按 `<项目根>/upload/` 验落盘**：跑回归时后端须以项目根为 cwd 启动（或以 `FILE_UPLOAD_DIR` 显式指向该目录）；一键启动从 `backend/` 起会落 `backend/upload`，该专项 2 条落盘断言会失败（2026-11-04 实测）。
 
 ## 2. 目录结构
@@ -44,7 +50,7 @@ test/
 ├── audit_test.py         # 套件：数据一致性巡检（报告结构/权限/只读性/口径一致/注入检出与复查归零/限流，29 项）
 ├── reservation_test.py   # 套件：预约排队（入口/权限/到书顺延/借阅续借联动/过期回收/审计，32 项）
 ├── import_export_test.py # 套件：Excel 导入模板/逐行校验/护栏 + 报表四工作表导出（30 项）
-├── extension_test.py     # 套件：自助注册（含提权注入/边界）+ 续借欠费联动 + 注册限流（19 项）
+├── extension_test.py     # 套件：自助注册（含提权注入/边界）+ 续借欠费联动 + 注册限流（19 项；自启随机端口临时后端 + 临时库 library_db_exttest，测后清理）
 ├── fix_verify_20261023.py # 专项：10-23 修复的 9 段关键行为（35 项；run_all 单列，**不计入 612**）
 ├── cover_test.py           # 专项：封面接口 9 项（run_all 单列，**不计入 612**）
 ├── perf/                 # 可选性能实测（bench_audit_rules.py；需 LIBMS_DB_PWD，见 test/perf/README.md）
@@ -57,6 +63,7 @@ test/
 ├── artifacts/            # 运行器产出的审查报告（自动生成，可清理）
 │                         #   历史实测（2026-10-24 20:55）：共 206 个文件 = 102 份 audit_*.md + 81 份 xlsx + 23 份其他日志/报告；
 │                         #   2026-11-04 现状与保留策略见 artifacts/README.md（12 份 audit_*.md + 7 份 mail_*.md；保留最近 10 份 audit，仍无自动化脚本）
+│                         #   2026-12-16：148 个历史运行产物（screenshots/、cover_upload_*/）与 87 份未被任何文档/门禁引用的历史报告移出仓库到 .workbuddy/backup/2026-12-16-仓库瘦身/；仅保留 17 份被引用的报告（清单见 artifacts/README.md）
 └── README.md             # 本文档
 ```
 
@@ -99,17 +106,18 @@ test/
 
 > **⚠️ 「全绿」的前提与一次未披露的失败轮（2026-10-24 R3 独立审查补充）**：同日 22:18 那轮官方全量（`test/artifacts/audit_20261024_221845.md`，与 22:23 全绿轮**同一个 jar** `fd00839d…`）实为 **18/19、582 项** —— `e2e_full_flow` 的 2.9 / 2.9b / 7.6 因 `UPDATE_PROFILE` 留痕缺失失败。根因：e2e 当时仍用旧的资料手机号，撞上本轮新增的「手机号唯一性校验」（D-19）；把 e2e 手机号改成 `13900000003`（D-40）后 22:23 复跑才 19/19。→ **全绿的前提是「e2e 资料手机号不使用种子管理员号码」；回退测试数据或换种子状态会重现 18/19。** 这是测试数据依赖，不是产品缺陷，但必须随报告一起披露。
 
-端点覆盖：59/59 全覆盖（第 59 个 `POST /books/cover` 由 `cover_test` 专项覆盖）；新增注册/导入/导出/预约端点由 `extension_test`、`import_export_test`、`reservation_test` 与 `browser_extension` 覆盖，热门排序与读者额度由 `recommended_test` 覆盖，通知 5 个端点由 `notification_test` 覆盖。
+端点覆盖：60/60 全覆盖（`POST /books/cover` 由 `cover_test` 专项覆盖；第 60 个 `POST /auth/logout` 由 JUnit `AuthServiceIntegrationTest` 与前端 Vitest 覆盖）；新增注册/导入/导出/预约端点由 `extension_test`、`import_export_test`、`reservation_test` 与 `browser_extension` 覆盖，热门排序与读者额度由 `recommended_test` 覆盖，通知 5 个端点由 `notification_test` 覆盖。
 
-> ⚠️ `extension_test` 会占满后端进程内的注册限流窗口（单 IP 5 次/60 分钟），已排在全部后端套件最后；**重复跑全量前请重启后端**，否则第一段注册会被上一轮额度拦截。
+> 注（2026-12-16 更新）：`extension_test` 已改为**自包含**——自己起随机端口的临时后端 + 临时库 `library_db_exttest`（种子来自 docs/04），跑完杀进程并删临时库；不再占用共享后端的注册限流窗口，因此**不再要求排在最后，也不需要在重跑全量前重启后端**。共享的 8080 后端与主库 `library_db` 不受它影响。
 
 ## 4. run_all 用法
 
 ```bash
+export LIBMS_TEST_DB=library_db_test     # 必设：专用测试库（PowerShell: $env:LIBMS_TEST_DB="library_db_test"）；后端须 DB_NAME=library_db_test 启动
 python test/run_all.py                  # 全部后端套件
 python test/run_all.py --browser        # 追加浏览器套件（需 5173 + node + playwright）
 python test/run_all.py --suite smoke_test   # 只跑单个套件（调试用）
-python test/run_all.py --list           # 查看套件清单与期望项数
+python test/run_all.py --list           # 查看套件清单与期望项数（--list 不需要环境变量）
 ```
 
 > 运行器纯标准库实现，**不依赖 shell 管道与 coreutils**；所有外部程序（mysql/python/node）
@@ -120,12 +128,16 @@ python test/run_all.py --list           # 查看套件清单与期望项数
 | 依赖 | 用途 | 缺失时 |
 |---|---|---|
 | MySQL 8.0 客户端 | 种子重置 + DB 断言 | 预检拦截；DB 断言类脚本内部优雅 SKIP |
-| 后端 8080 | 全部接口类套件 | 预检拦截（给出启动命令提示） |
+| `LIBMS_TEST_DB` 环境变量 | **必设**：声明允许被 DROP/重建的专用测试库（如 `library_db_test`）；默认拒绝 `library_db` | 未设置或指向 `library_db`（未设 `LIBMS_TEST_DB_ALLOW_MAIN=1`）时预检与 `reset_seed()` 直接拒绝执行 |
+| 后端 8080 | 全部接口类套件（`extension_test` 用自启临时后端，不依赖它） | 预检拦截（给出启动命令提示） |
 | 前端 5173 + node + playwright | 仅 `--browser` | 跳过浏览器套件并提示 |
 | `LIBMS_DB_PWD` 环境变量 | 覆盖默认测试口令 | 默认 `123456`（本地测试口径） |
 
 **常见问题**
-- 某套件报 `[BASELINE FAIL]`：运行器会自动重置种子，正常不应出现；若手动单跑脚本，须先自行重置（`mysql … < docs/04_数据库设计.sql`）。
+- 某套件报 `[BASELINE FAIL]`：运行器会自动重置种子，正常不应出现；若手动单跑脚本，须先设 `LIBMS_TEST_DB=library_db_test`、并让后端以 `DB_NAME=library_db_test` 启动。
+- 预检报「未显式声明测试库」或「不得指向开发/演示库 library_db」：设置 `LIBMS_TEST_DB=library_db_test` 后重跑（2026-12-16 的隔离护栏）。
+- 预检报「后端 8080 未连接测试库 library_db_test」：说明 8080 上的后端连的是别的库（多半是 `library_db`）——用 `DB_NAME=library_db_test` 重启后端即可（run_all 用临时探测账号登录来判定，连错库不会误跑）。
+- Java 集成测试（`cd backend && mvn test`）需要本机 MySQL 在 3306（默认 root/123456；测试库 `library_db_junit` 由测试自动创建/重置，可用 `LIBMS_JUNIT_DB_HOST/PORT/USER/PWD/NAME` 覆盖）；**不会触碰 `library_db`**。只跑纯逻辑单测用 `mvn test -Dtest='!*IntegrationTest'`。
 - 浏览器套件找不到 playwright：优先使用 `test/browser/node_modules`（playwright@1.62 已固化；`%TEMP%\pwcheck` 为历史路径）；也可在 `test/browser/` 下 `npm i playwright`。
 - 本机 npm shim 被安全策略拦截时，用 node 直跑 vite/eslint（构建验证不受影响）。
 

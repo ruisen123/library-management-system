@@ -39,232 +39,242 @@
       <!-- ==================== 借书 ==================== -->
       <el-tab-pane label="借书" name="borrow">
         <div class="borrow-layout">
-        <div class="borrow-main">
-        <section class="panel step-block libms-card">
-          <div class="step-head">
-            <span class="step-no">1</span>
-            <span class="step-label">选择读者</span>
-            <span class="step-hint">扫码枪可直接扫读者证，回车即查</span>
-          </div>
+          <div class="borrow-main">
+            <section class="panel step-block libms-card">
+              <div class="step-head">
+                <span class="step-no">1</span>
+                <span class="step-label">选择读者</span>
+                <span class="step-hint">扫码枪可直接扫读者证，回车即查</span>
+              </div>
 
-          <div class="big-search">
-            <el-input
-              ref="readerInputRef"
-              v-model="readerKeyword"
-              placeholder="读者证号 / 姓名"
-              size="large"
-              clearable
-              data-testid="borrow-reader-input"
-              @keyup.enter="queryReaders"
-            >
-              <template #prefix
-                ><el-icon><Search /></el-icon
-              ></template>
-            </el-input>
-            <el-button
-              type="primary"
-              size="large"
-              data-testid="borrow-reader-search"
-              @click="queryReaders"
-              >查询</el-button
-            >
-          </div>
+              <div class="big-search">
+                <el-input
+                  ref="readerInputRef"
+                  v-model="readerKeyword"
+                  placeholder="读者证号 / 姓名"
+                  size="large"
+                  clearable
+                  data-testid="borrow-reader-input"
+                  @keyup.enter="queryReaders"
+                >
+                  <template #prefix
+                    ><el-icon><Search /></el-icon
+                  ></template>
+                </el-input>
+                <el-button
+                  type="primary"
+                  size="large"
+                  data-testid="borrow-reader-search"
+                  @click="queryReaders"
+                  >查询</el-button
+                >
+              </div>
 
-          <!-- 候选读者：选中后自动收起，避免占屏 -->
-          <el-table
-            v-if="readerList.length"
-            :data="readerList"
-            size="small"
-            max-height="200"
-            highlight-current-row
-            class="pick-table"
-            data-testid="borrow-reader-table"
-            @current-change="onSelectReader"
-          >
-            <el-table-column prop="readerNo" label="读者证号" width="130" />
-            <el-table-column prop="realName" label="姓名" width="100" />
-            <el-table-column label="性别" width="70">
-              <template #default="{ row }">{{ genderText(row.gender) }}</template>
-            </el-table-column>
-            <el-table-column prop="phone" label="联系电话" width="140" />
-            <el-table-column label="在借" width="80">
-              <template #default="{ row }">{{ row.borrowedCount || 0 }}</template>
-            </el-table-column>
-            <el-table-column label="" min-width="70" align="right">
-              <template #default>
-                <span class="pick-hint">点此行选中 ›</span>
-              </template>
-            </el-table-column>
-          </el-table>
-
-        </section>
-
-        <section class="panel step-block libms-card">
-          <div class="step-head">
-            <span class="step-no">2</span>
-            <span class="step-label">选择图书</span>
-            <span class="step-hint">{{
-              selectedReader ? '输入书名 / ISBN，选中后确认借出' : '先选读者，再查可借图书'
-            }}</span>
-          </div>
-
-          <div v-if="!selectedReader" class="step-guide">
-            <el-icon><InfoFilled /></el-icon>
-            <span>先在上方选择读者；选好后这里会显示可借图书</span>
-          </div>
-
-          <div class="big-search">
-            <el-input
-              ref="bookInputRef"
-              v-model="bookKeyword"
-              placeholder="书名 / 作者 / ISBN"
-              size="large"
-              clearable
-              data-testid="borrow-book-input"
-              @keyup.enter="searchBooks"
-            >
-              <template #prefix
-                ><el-icon><Search /></el-icon
-              ></template>
-            </el-input>
-            <el-button
-              type="primary"
-              size="large"
-              data-testid="borrow-book-search"
-              @click="searchBooks"
-              >查询</el-button
-            >
-          </div>
-
-          <el-table
-            v-if="bookList.length"
-            :data="bookList"
-            size="small"
-            max-height="260"
-            highlight-current-row
-            class="pick-table"
-            data-testid="borrow-book-table"
-            @current-change="onSelectBook"
-          >
-            <el-table-column label="封面" width="58">
-              <template #default="{ row }">
-                <BookCover :book="row" size="sm" />
-              </template>
-            </el-table-column>
-            <el-table-column prop="title" label="书名" min-width="230" show-overflow-tooltip />
-            <el-table-column prop="isbn" label="ISBN" width="130" />
-            <el-table-column label="可借" width="70">
-              <template #default="{ row }">
-                <!-- 与读者端同口径：待取预约占用副本，真实可借数 = stock - reservedCount -->
-                <el-tag :type="stockTagType(row)" size="small">{{ availableStock(row) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="location" label="馆藏位置" width="120" />
-          </el-table>
-
-        </section>
-        </div>
-
-        <aside class="panel reader-panel libms-card">
-          <div class="reader-panel__head">
-            <span class="reader-panel__title">读者卡</span>
-            <span class="reader-panel__head-right">
-              <el-tag
-                v-if="selectedReader"
-                :type="selectedReader.status === 1 ? 'success' : 'danger'"
+              <!-- 候选读者：选中后自动收起，避免占屏 -->
+              <el-table
+                v-if="readerList.length"
+                :data="readerList"
                 size="small"
+                max-height="200"
+                highlight-current-row
+                class="pick-table"
+                data-testid="borrow-reader-table"
+                @current-change="onSelectReader"
               >
-                {{ selectedReader.status === 1 ? '正常' : '已停用' }}
-              </el-tag>
-              <el-button v-if="selectedReader" link type="primary" size="small" @click="clearReader"
-                >换人</el-button
+                <el-table-column prop="readerNo" label="读者证号" width="130" />
+                <el-table-column prop="realName" label="姓名" width="100" />
+                <el-table-column label="性别" width="70">
+                  <template #default="{ row }">{{ genderText(row.gender) }}</template>
+                </el-table-column>
+                <el-table-column prop="phone" label="联系电话" width="140" />
+                <el-table-column label="在借" width="80">
+                  <template #default="{ row }">{{ row.borrowedCount || 0 }}</template>
+                </el-table-column>
+                <el-table-column label="" min-width="70" align="right">
+                  <template #default>
+                    <span class="pick-hint">点此行选中 ›</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </section>
+
+            <section class="panel step-block libms-card">
+              <div class="step-head">
+                <span class="step-no">2</span>
+                <span class="step-label">选择图书</span>
+                <span class="step-hint">{{
+                  selectedReader ? '输入书名 / ISBN，选中后确认借出' : '先选读者，再查可借图书'
+                }}</span>
+              </div>
+
+              <div v-if="!selectedReader" class="step-guide">
+                <el-icon><InfoFilled /></el-icon>
+                <span>先在上方选择读者；选好后这里会显示可借图书</span>
+              </div>
+
+              <div class="big-search">
+                <el-input
+                  ref="bookInputRef"
+                  v-model="bookKeyword"
+                  placeholder="书名 / 作者 / ISBN"
+                  size="large"
+                  clearable
+                  data-testid="borrow-book-input"
+                  @keyup.enter="searchBooks"
+                >
+                  <template #prefix
+                    ><el-icon><Search /></el-icon
+                  ></template>
+                </el-input>
+                <el-button
+                  type="primary"
+                  size="large"
+                  data-testid="borrow-book-search"
+                  @click="searchBooks"
+                  >查询</el-button
+                >
+              </div>
+
+              <el-table
+                v-if="bookList.length"
+                :data="bookList"
+                size="small"
+                max-height="260"
+                highlight-current-row
+                class="pick-table"
+                data-testid="borrow-book-table"
+                @current-change="onSelectBook"
               >
-            </span>
+                <el-table-column label="封面" width="58">
+                  <template #default="{ row }">
+                    <BookCover :book="row" size="sm" />
+                  </template>
+                </el-table-column>
+                <el-table-column prop="title" label="书名" min-width="230" show-overflow-tooltip />
+                <el-table-column prop="isbn" label="ISBN" width="130" />
+                <el-table-column label="可借" width="70">
+                  <template #default="{ row }">
+                    <!-- 与读者端同口径：待取预约占用副本，真实可借数 = stock - reservedCount -->
+                    <el-tag :type="stockTagType(row)" size="small">{{
+                      availableStock(row)
+                    }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="location" label="馆藏位置" width="120" />
+              </el-table>
+            </section>
           </div>
 
-          <div v-if="!selectedReader" class="reader-empty">
-            <el-icon :size="30"><UserFilled /></el-icon>
-            <p>扫码或查询读者后</p>
-            <p>这里显示额度与在借清单</p>
-          </div>
-
-          <template v-else>
-            <div class="reader-id">
-              <div class="reader-avatar">{{ (selectedReader.realName || '?').slice(0, 1) }}</div>
-              <div class="reader-id__main">
-                <div class="reader-id__name">{{ selectedReader.realName }}</div>
-                <div class="reader-id__no">{{ selectedReader.readerNo }}</div>
-              </div>
+          <aside class="panel reader-panel libms-card">
+            <div class="reader-panel__head">
+              <span class="reader-panel__title">读者卡</span>
+              <span class="reader-panel__head-right">
+                <el-tag
+                  v-if="selectedReader"
+                  :type="selectedReader.status === 1 ? 'success' : 'danger'"
+                  size="small"
+                >
+                  {{ selectedReader.status === 1 ? '正常' : '已停用' }}
+                </el-tag>
+                <el-button
+                  v-if="selectedReader"
+                  link
+                  type="primary"
+                  size="small"
+                  @click="clearReader"
+                  >换人</el-button
+                >
+              </span>
             </div>
 
-            <div class="reader-stats">
-              <div class="reader-stat" :class="{ 'is-warn': readerCardExpired }">
-                <b>{{ selectedReader.borrowedCount || 0 }}<span>/{{ readerLimit }}</span></b>
-                <em>在借额度</em>
-              </div>
-              <div class="reader-stat" :class="{ 'is-warn': readerOverdueCount > 0 }">
-                <b>{{ readerOverdueCount }}</b>
-                <em>逾期</em>
-              </div>
-              <div class="reader-stat" :class="{ 'is-warn': readerUnpaidAmount > readerMaxUnpaid }">
-                <b>{{ readerUnpaidCount }}</b>
-                <em>未缴罚金</em>
-              </div>
+            <div v-if="!selectedReader" class="reader-empty">
+              <el-icon :size="30"><UserFilled /></el-icon>
+              <p>扫码或查询读者后</p>
+              <p>这里显示额度与在借清单</p>
             </div>
 
-            <div class="reader-status-line">
-              <el-tag v-if="readerCardExpired" type="danger" size="small"
-                >借阅证已过期（{{ selectedReader.validUntil }}）</el-tag
-              >
-              <el-tag v-else-if="selectedReader.validUntil" type="info" size="small"
-                >有效期至 {{ selectedReader.validUntil }}</el-tag
-              >
-              <el-tag v-if="readerUnpaidAmount > readerMaxUnpaid" type="danger" size="small"
-                >欠费 ¥{{ readerUnpaidAmount.toFixed(2) }} 超过上限 ¥{{
-                  readerMaxUnpaid.toFixed(2)
-                }}，借书会被拦截</el-tag
-              >
-              <el-tag v-else-if="readerUnpaidCount > 0" type="warning" size="small"
-                >欠费 ¥{{ readerUnpaidAmount.toFixed(2) }}（上限 ¥{{
-                  readerMaxUnpaid.toFixed(2)
-                }}，限额内可借）</el-tag
-              >
-              <el-tag v-else type="success" size="small">无欠费</el-tag>
-              <span v-if="readerOverdueCount > 0" class="reader-overdue"
-                >有 {{ readerOverdueCount }} 本逾期</span
-              >
-            </div>
-
-            <div class="reader-list-head">
-              <span>在借清单</span>
-              <span>{{ readerActiveList.length }} 本</span>
-            </div>
-            <div v-loading="readerCardLoading" class="reader-list">
-              <div
-                v-for="r in readerActiveList"
-                :key="r.id"
-                class="reader-book"
-                :class="{ 'is-overdue': overdueDays(r.dueDate) > 0 }"
-              >
-                <div class="reader-book__title" :title="r.bookTitle">{{ r.bookTitle }}</div>
-                <div class="reader-book__meta">
-                  <span>{{ r.dueDate }} 到期</span>
-                  <span v-if="overdueDays(r.dueDate) > 0" class="reader-book__overdue"
-                    >逾期 {{ overdueDays(r.dueDate) }} 天</span
-                  >
-                  <span v-else-if="remainDays(r.dueDate) <= 7" class="reader-book__soon"
-                    >剩 {{ remainDays(r.dueDate) }} 天</span
-                  >
+            <template v-else>
+              <div class="reader-id">
+                <div class="reader-avatar">{{ (selectedReader.realName || '?').slice(0, 1) }}</div>
+                <div class="reader-id__main">
+                  <div class="reader-id__name">{{ selectedReader.realName }}</div>
+                  <div class="reader-id__no">{{ selectedReader.readerNo }}</div>
                 </div>
               </div>
-              <el-empty
-                v-if="!readerCardLoading && readerActiveList.length === 0"
-                description="该读者当前没有在借图书"
-                :image-size="50"
-              />
-            </div>
-          </template>
-        </aside>
+
+              <div class="reader-stats">
+                <div class="reader-stat" :class="{ 'is-warn': readerCardExpired }">
+                  <b
+                    >{{ selectedReader.borrowedCount || 0 }}<span>/{{ readerLimit }}</span></b
+                  >
+                  <em>在借额度</em>
+                </div>
+                <div class="reader-stat" :class="{ 'is-warn': readerOverdueCount > 0 }">
+                  <b>{{ readerOverdueCount }}</b>
+                  <em>逾期</em>
+                </div>
+                <div
+                  class="reader-stat"
+                  :class="{ 'is-warn': readerUnpaidAmount > readerMaxUnpaid }"
+                >
+                  <b>{{ readerUnpaidCount }}</b>
+                  <em>未缴罚金</em>
+                </div>
+              </div>
+
+              <div class="reader-status-line">
+                <el-tag v-if="readerCardExpired" type="danger" size="small"
+                  >借阅证已过期（{{ selectedReader.validUntil }}）</el-tag
+                >
+                <el-tag v-else-if="selectedReader.validUntil" type="info" size="small"
+                  >有效期至 {{ selectedReader.validUntil }}</el-tag
+                >
+                <el-tag v-if="readerUnpaidAmount > readerMaxUnpaid" type="danger" size="small"
+                  >欠费 ¥{{ readerUnpaidAmount.toFixed(2) }} 超过上限 ¥{{
+                    readerMaxUnpaid.toFixed(2)
+                  }}，借书会被拦截</el-tag
+                >
+                <el-tag v-else-if="readerUnpaidCount > 0" type="warning" size="small"
+                  >欠费 ¥{{ readerUnpaidAmount.toFixed(2) }}（上限 ¥{{
+                    readerMaxUnpaid.toFixed(2)
+                  }}，限额内可借）</el-tag
+                >
+                <el-tag v-else type="success" size="small">无欠费</el-tag>
+                <span v-if="readerOverdueCount > 0" class="reader-overdue"
+                  >有 {{ readerOverdueCount }} 本逾期</span
+                >
+              </div>
+
+              <div class="reader-list-head">
+                <span>在借清单</span>
+                <span>{{ readerActiveList.length }} 本</span>
+              </div>
+              <div v-loading="readerCardLoading" class="reader-list">
+                <div
+                  v-for="r in readerActiveList"
+                  :key="r.id"
+                  class="reader-book"
+                  :class="{ 'is-overdue': overdueDays(r.dueDate) > 0 }"
+                >
+                  <div class="reader-book__title" :title="r.bookTitle">{{ r.bookTitle }}</div>
+                  <div class="reader-book__meta">
+                    <span>{{ r.dueDate }} 到期</span>
+                    <span v-if="overdueDays(r.dueDate) > 0" class="reader-book__overdue"
+                      >逾期 {{ overdueDays(r.dueDate) }} 天</span
+                    >
+                    <span v-else-if="remainDays(r.dueDate) <= 7" class="reader-book__soon"
+                      >剩 {{ remainDays(r.dueDate) }} 天</span
+                    >
+                  </div>
+                </div>
+                <el-empty
+                  v-if="!readerCardLoading && readerActiveList.length === 0"
+                  description="该读者当前没有在借图书"
+                  :image-size="50"
+                />
+              </div>
+            </template>
+          </aside>
         </div>
 
         <section class="panel confirm-bar libms-card">
@@ -424,8 +434,8 @@
       </div>
       <el-table
         v-if="recentList.length"
-        :data="recentList"
         v-loading="recentLoading"
+        :data="recentList"
         data-testid="recent-table"
       >
         <el-table-column label="读者" width="150">
@@ -918,11 +928,15 @@ async function saveCompensate() {
     return
   }
   try {
-    await ElMessageBox.confirm('确定登记《' + compensate.form.bookTitle + '》的赔偿吗？', '赔偿确认', {
-      type: 'warning',
-      confirmButtonText: '确定',
-      cancelButtonText: '取消'
-    })
+    await ElMessageBox.confirm(
+      '确定登记《' + compensate.form.bookTitle + '》的赔偿吗？',
+      '赔偿确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确定',
+        cancelButtonText: '取消'
+      }
+    )
   } catch (e) {
     return // 用户取消
   }
@@ -986,7 +1000,6 @@ onBeforeUnmount(() => {
   if (returnTimer) clearTimeout(returnTimer)
 })
 </script>
-
 
 <!-- 2026-10-22 借还页布局改造：卡片分组 / 左 65% 操作 + 右 35% 读者卡 / 实底确认条
      2026-11-18 P3（G-08）：原第一段 style 块与本段重复的 11 个选择器已删除，本段为唯一样式来源；
@@ -1386,11 +1399,14 @@ onBeforeUnmount(() => {
 .today-item {
   display: flex;
   align-items: baseline;
-  gap: 7px;}
+  gap: 7px;
+}
 .today-item.is-warn .today-num {
-  color: var(--libms-accent);}
+  color: var(--libms-accent);
+}
 .step-block.is-disabled {
-  opacity: 0.55;}
+  opacity: 0.55;
+}
 .step-no {
   display: inline-flex;
   align-items: center;
@@ -1401,17 +1417,21 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 600;
   color: var(--libms-text-inverse);
-  background: var(--el-color-primary);}
+  background: var(--el-color-primary);
+}
 .step-label {
   font-size: 14px;
   font-weight: 600;
-  color: var(--libms-text-primary);}
+  color: var(--libms-text-primary);
+}
 .step-hint {
   font-size: 12px;
-  color: var(--libms-text-secondary);}
+  color: var(--libms-text-secondary);
+}
 .pick-hint {
   font-size: 11.5px;
-  color: var(--libms-text-placeholder);}
+  color: var(--libms-text-placeholder);
+}
 .id-avatar {
   flex-shrink: 0;
   width: 44px;
@@ -1423,28 +1443,34 @@ onBeforeUnmount(() => {
   font-size: 18px;
   font-weight: 600;
   color: var(--libms-text-inverse);
-  background: linear-gradient(140deg, var(--el-color-primary-light-3), var(--el-color-primary));}
+  background: linear-gradient(140deg, var(--el-color-primary-light-3), var(--el-color-primary));
+}
 .id-main {
   flex: 1;
-  min-width: 0;}
+  min-width: 0;
+}
 .id-name {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 16px;
   font-weight: 600;
-  color: var(--libms-text-primary);}
+  color: var(--libms-text-primary);
+}
 .id-no {
   font-size: var(--libms-font-aux);
   font-weight: 400;
   color: var(--libms-text-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;}
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 .id-meta {
   margin-top: 4px;
   font-size: var(--libms-font-aux);
-  color: var(--libms-text-regular);}
+  color: var(--libms-text-regular);
+}
 .id-meta b {
-  color: var(--el-color-primary);}
+  color: var(--el-color-primary);
+}
 @keyframes idIn {
   from {
     opacity: 0;
@@ -1457,7 +1483,8 @@ onBeforeUnmount(() => {
 }
 .id-sep {
   margin: 0 6px;
-  color: var(--libms-text-placeholder);}
+  color: var(--libms-text-placeholder);
+}
 /* ===== 赔偿登记弹窗内部（2026-12-07 P3 改造）===== */
 .dlg-readonly {
   box-sizing: border-box;

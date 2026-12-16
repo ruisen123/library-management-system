@@ -30,7 +30,11 @@ export function menuTitle(path, fallback, role) {
 
 // 各角色登录后的默认首页
 // 馆员登录直接落在借还办理（日常主业），而不是图书档案
-export const ROLE_HOME = { ADMIN: '/dashboard', LIBRARIAN: '/borrow-handle', READER: '/book-search' }
+export const ROLE_HOME = {
+  ADMIN: '/dashboard',
+  LIBRARIAN: '/borrow-handle',
+  READER: '/book-search'
+}
 
 // 布局下的全部子路由（静态定义，仅作“注册源”）：登录后按角色过滤，通过 router.addRoute 动态注入
 export const layoutChildren = [

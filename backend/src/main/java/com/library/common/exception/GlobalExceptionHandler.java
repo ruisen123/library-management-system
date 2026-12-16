@@ -104,10 +104,10 @@ public class GlobalExceptionHandler {
         return Result.fail(ResultCode.PARAM_ERROR.getCode(), "上传请求格式错误，请重新选择文件");
     }
 
-    /** 兜底异常：记录日志，返回通用提示（不泄露内部细节） */
+    /** 兜底异常：记录日志，返回通用提示（不泄露内部细节）；用独立业务码 503 与业务失败 500 区分 */
     @ExceptionHandler(Exception.class)
     public Result<Void> handleException(Exception e) {
         log.error("系统异常", e);
-        return Result.fail(ResultCode.FAIL.getCode(), "系统繁忙，请稍后重试");
+        return Result.fail(ResultCode.SYSTEM_ERROR.getCode(), ResultCode.SYSTEM_ERROR.getMsg());
     }
 }

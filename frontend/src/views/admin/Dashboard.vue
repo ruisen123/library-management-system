@@ -24,9 +24,7 @@
         </el-button>
       </template>
     </PageHeader>
-    <div class="page-hint">
-      不选日期默认近 30 天，单次最多 20000 行
-    </div>
+    <div class="page-hint">不选日期默认近 30 天，单次最多 20000 行</div>
 
     <!-- 统计卡片：标签在上、数字在下、配副标题（2026-12-07 P3：图标左数字右 → 上下结构） -->
     <div class="stat-row">
@@ -192,7 +190,15 @@ import { msg } from '@/utils/message'
 import { saveBlobResponse } from '@/utils/download'
 import PageHeader from '@/components/layout/PageHeader.vue'
 
-echarts.use([LineChart, BarChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
+echarts.use([
+  LineChart,
+  BarChart,
+  PieChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent,
+  CanvasRenderer
+])
 
 const loading = ref(false)
 const overview = reactive({
@@ -353,22 +359,6 @@ function token(name, fallback) {
   return v || fallback
 }
 
-/** #RRGGBB → rgba(r,g,b,alpha)：面积填充要透明度，而 ECharts 不认 var() */
-function alphaOf(hexColor, alpha) {
-  const h = String(hexColor).replace('#', '')
-  const n =
-    h.length === 3
-      ? h
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : h
-  const r = parseInt(n.slice(0, 2), 16)
-  const g = parseInt(n.slice(2, 4), 16)
-  const b = parseInt(n.slice(4, 6), 16)
-  return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')'
-}
-
 // 统计卡片（值来自 overview，样式色按设计规范）
 // 2026-12-07 P3：新增 sub 副标题 —— 纯前端用 overview 已有 6 个字段交叉组合，**不调新接口、不改后端**
 // 注意：sub 必须用 overview（真实值）而不是 shown（600ms 动画中间值），否则副标题会跟主数字一起跳动
@@ -482,12 +472,13 @@ function renderPie(data) {
   // 内外两侧都试过（外侧被卡片裁、内侧被扇区裁），根因是「文字宽度 > 该位置可用宽度」。
   // 结论：扇区上不画标签，占比并入底部图例——图例有独立空间，任何尺寸都不会裁，且信息不丢。
   const total = data.reduce((s, d) => s + (Number(d.value) || 0), 0) || 1
-  const pctOf = (v) => ((Number(v) || 0) / total * 100).toFixed(1) + '%'
+  const pctOf = (v) => (((Number(v) || 0) / total) * 100).toFixed(1) + '%'
   pieChart.setOption({
     tooltip: {
       trigger: 'item',
       // p.name 来自 category.name（用户可写），必须转义后再拼 —— 详见上方 escHtml 注释
-      formatter: (p) => escHtml(p.name) + '：' + escHtml(p.value) + ' 笔（' + escHtml(p.percent) + '%）'
+      formatter: (p) =>
+        escHtml(p.name) + '：' + escHtml(p.value) + ' 笔（' + escHtml(p.percent) + '%）'
     },
     legend: {
       bottom: 0,

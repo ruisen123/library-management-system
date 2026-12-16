@@ -9,6 +9,8 @@ npm install        # 安装依赖（首次）
 npm run dev        # 启动开发服务器 http://localhost:5173
 npm run build      # 生产构建
 npm run lint       # ESLint 校验 + 自动修复
+npm run lint:check # ESLint 只检查（CI 门禁，0 error 通过）
+npm run test:unit  # Vitest 单元测试（dict / download / user store，19 项）
 npm run format     # Prettier 格式化
 ```
 
@@ -79,7 +81,7 @@ src/
 | 个人中心 | PUT | /profile/password | `{ oldPassword, newPassword }` | `null` |
 | 规则 | GET | /rule/config | — | 借阅规则常量（只读） |
 
-> 完整端点清单（共 **58** 个）与角色权限矩阵见 `docs/07_前后端联调说明.md` §2.1 / §2.3；本表为前端调用速查。
+> 完整端点清单（共 **60** 个，含认证 `POST /auth/logout` 退出登录）与角色权限矩阵见 `docs/07_前后端联调说明.md` §2.1 / §2.3；本表为前端调用速查。
 > 说明：写操作（POST / PUT / DELETE）统一返回 `Result<Void>`，即 `data` 为 `null`，前端仅依据 `code`/`msg` 判断结果。
 
 > 开发进度：全部页面均已完整实现并交付（共 **17** 个页面组件：登录 / 数据总览 / 用户管理 / 图书档案管理 / 分类管理 / 出版社管理 / 公告 / 罚金管理 / 借还办理 / 借阅记录查询 / 借阅规则 / 操作日志 / 找书 / 图书详情 / 我的书架 / 消息中心 / 个人中心；其中图书详情与消息中心为不占侧边菜单的隐藏路由页）。

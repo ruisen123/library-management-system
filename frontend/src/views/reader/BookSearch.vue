@@ -22,20 +22,24 @@
       </div>
       <div class="hero-stats">
         <div class="hs" @click="goMyBorrow('borrowing')">
-          <b>{{ onBorrow }}</b><span>在借</span>
+          <b>{{ onBorrow }}</b
+          ><span>在借</span>
         </div>
         <div class="hs" :class="{ 'hs-warn': unpaidFines > 0 }" @click="goMyBorrow('fines')">
-          <b>{{ unpaidFines }}</b><span>待缴罚金</span>
+          <b>{{ unpaidFines }}</b
+          ><span>待缴罚金</span>
         </div>
         <div class="hs" :class="{ 'hs-warn': dueSoon > 0 }" @click="goMyBorrow('borrowing')">
-          <b>{{ dueSoon }}</b><span>7 天内到期</span>
+          <b>{{ dueSoon }}</b
+          ><span>7 天内到期</span>
         </div>
         <div
           class="hs"
           :class="{ 'hs-ready': readyReservations > 0 }"
           @click="goMyBorrow('reservations')"
         >
-          <b>{{ readyReservations }}</b><span>待取预约</span>
+          <b>{{ readyReservations }}</b
+          ><span>待取预约</span>
         </div>
       </div>
     </div>
@@ -148,11 +152,7 @@
             <el-tag v-if="availableStock(row) === 0" type="danger" size="small" effect="light"
               >无库存</el-tag
             >
-            <el-tag
-              v-else-if="availableStock(row) <= 2"
-              type="warning"
-              size="small"
-              effect="light"
+            <el-tag v-else-if="availableStock(row) <= 2" type="warning" size="small" effect="light"
               >仅剩 {{ availableStock(row) }} 本</el-tag
             >
             <el-tag v-else type="success" size="small" effect="light"
@@ -214,49 +214,49 @@
             </div>
 
             <div class="dlg-info">
-            <h2 class="dlg-book-title">{{ detail.title }}</h2>
-            <p class="dlg-author">{{ detail.author || '佚名' }}</p>
+              <h2 class="dlg-book-title">{{ detail.title }}</h2>
+              <p class="dlg-author">{{ detail.author || '佚名' }}</p>
 
-            <div class="dlg-tags">
-              <span class="tag-cat">{{ detail.categoryName || '未分类' }}</span>
-              <span class="dlg-pub">{{ detail.publisherName || '—' }}</span>
-            </div>
+              <div class="dlg-tags">
+                <span class="tag-cat">{{ detail.categoryName || '未分类' }}</span>
+                <span class="dlg-pub">{{ detail.publisherName || '—' }}</span>
+              </div>
 
-            <div class="dlg-stats">
-              <div class="stat">
-                <span class="stat-num">{{ availableStock(detail) }}</span>
-                <span class="stat-lbl">可借册数</span>
+              <div class="dlg-stats">
+                <div class="stat">
+                  <span class="stat-num">{{ availableStock(detail) }}</span>
+                  <span class="stat-lbl">可借册数</span>
+                </div>
+                <div class="stat">
+                  <span class="stat-num">{{ detail.totalStock }}</span>
+                  <span class="stat-lbl">馆藏总册数</span>
+                </div>
+                <div class="stat">
+                  <span class="stat-num">{{ detail.borrowCount || 0 }}</span>
+                  <span class="stat-lbl">累计借阅</span>
+                </div>
               </div>
-              <div class="stat">
-                <span class="stat-num">{{ detail.totalStock }}</span>
-                <span class="stat-lbl">馆藏总册数</span>
-              </div>
-              <div class="stat">
-                <span class="stat-num">{{ detail.borrowCount || 0 }}</span>
-                <span class="stat-lbl">累计借阅</span>
-              </div>
-            </div>
 
-            <dl class="dlg-meta">
-              <div class="meta-row">
-                <dt>ISBN</dt>
-                <dd>{{ detail.isbn }}</dd>
-              </div>
-              <div class="meta-row">
-                <dt>出版日期</dt>
-                <dd>{{ detail.publishDate || '—' }}</dd>
-              </div>
-              <div class="meta-row">
-                <dt>定价</dt>
-                <dd>{{ detail.price == null ? '—' : '¥' + Number(detail.price).toFixed(2) }}</dd>
-              </div>
-              <div class="meta-row">
-                <dt>馆藏位置</dt>
-                <dd class="meta-loc">
-                  <el-icon><Location /></el-icon>{{ detail.location || '—' }}
-                </dd>
-              </div>
-            </dl>
+              <dl class="dlg-meta">
+                <div class="meta-row">
+                  <dt>ISBN</dt>
+                  <dd>{{ detail.isbn }}</dd>
+                </div>
+                <div class="meta-row">
+                  <dt>出版日期</dt>
+                  <dd>{{ detail.publishDate || '—' }}</dd>
+                </div>
+                <div class="meta-row">
+                  <dt>定价</dt>
+                  <dd>{{ detail.price == null ? '—' : '¥' + Number(detail.price).toFixed(2) }}</dd>
+                </div>
+                <div class="meta-row">
+                  <dt>馆藏位置</dt>
+                  <dd class="meta-loc">
+                    <el-icon><Location /></el-icon>{{ detail.location || '—' }}
+                  </dd>
+                </div>
+              </dl>
             </div>
           </template>
           <el-empty
@@ -368,7 +368,6 @@ async function loadMySummary() {
 // —— 预约状态映射：bookId -> 我的有效预约，供按钮红/蓝切换 ——
 // 单个读者有效预约上限 5 个（MAX_ACTIVE_PER_USER），一次拉全量开销可忽略
 const myReservationMap = ref({})
-
 
 /** 真实可借数 = 库存 - 已被"待取书"预约占住的副本。
  *  待取预约不扣库存（保巡检 R1 口径），所以这里单独扣，
@@ -598,7 +597,12 @@ onBeforeUnmount(() => {
   margin-bottom: 18px;
   padding: 18px 24px;
   border-radius: 12px;
-  background: linear-gradient(100deg, var(--el-color-primary-light-9) 0%, var(--libms-bg-subtle) 60%, var(--libms-bg-card) 100%);
+  background: linear-gradient(
+    100deg,
+    var(--el-color-primary-light-9) 0%,
+    var(--libms-bg-subtle) 60%,
+    var(--libms-bg-card) 100%
+  );
   border: 1px solid var(--el-color-primary-light-8);
 }
 .hero-name {
@@ -669,7 +673,12 @@ onBeforeUnmount(() => {
   margin-bottom: 18px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: linear-gradient(100deg, var(--el-color-warning-light-9) 0%, var(--libms-bg-card) 55%, var(--libms-bg-card) 100%);
+  background: linear-gradient(
+    100deg,
+    var(--el-color-warning-light-9) 0%,
+    var(--libms-bg-card) 55%,
+    var(--libms-bg-card) 100%
+  );
   border: 1px solid var(--el-color-warning-light-7);
 }
 .hot-head {

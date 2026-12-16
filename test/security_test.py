@@ -20,12 +20,13 @@ BASE = "http://localhost:8080"
 PASS = 0
 FAIL = 0
 DB_PWD = os.environ.get("LIBMS_DB_PWD", "123456")
+DB_NAME = os.environ.get("LIBMS_TEST_DB", "library_db_test")  # 测试库名由 LIBMS_TEST_DB 指定（专用库，不碰 library_db）
 
 
 def db_one(sql):
     for cmd in ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"):
         try:
-            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE library_db; " + sql],
+            r = subprocess.run([cmd, "-uroot", "-p" + DB_PWD, "-N", "-e", "USE " + DB_NAME + "; " + sql],
                                capture_output=True, text=True, encoding="utf-8",
                                errors="replace", timeout=15)
             if r.returncode == 0:
