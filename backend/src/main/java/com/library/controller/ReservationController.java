@@ -3,9 +3,9 @@ package com.library.controller;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.library.annotation.RequireRole;
 import com.library.common.Result;
-import com.library.common.constant.ReservationConstant;
 import com.library.common.constant.ReservationStatusConstant;
 import com.library.common.constant.RoleConstant;
+import com.library.config.RuleProperties;
 import com.library.dto.ReservationDTO;
 import com.library.entity.Reservation;
 import com.library.service.OperationLogService;
@@ -30,6 +30,7 @@ public class ReservationController {
 
     private final ReservationService reservationService;
     private final OperationLogService operationLogService;
+    private final RuleProperties ruleProperties;
 
     @PostMapping
     @RequireRole(RoleConstant.READER)
@@ -38,7 +39,7 @@ public class ReservationController {
         Reservation reservation = reservationService.reserve(UserContext.getUserId(), dto.getBookId());
         // 2026-10-22：有可借副本时预约会直接进入"待取"，此时说"排队第 N 位"是错的
         String tip = ReservationStatusConstant.READY.equals(reservation.getStatus())
-                ? "预约成功，已为您预留该书，请于 " + ReservationConstant.READY_HOLD_DAYS + " 天内到馆取书"
+                ? "预约成功，已为您预留该书，请于 " + ruleProperties.getReadyHoldDays() + " 天内到馆取书"
                 : "预约成功，当前排队第 " + reservation.getQueuePosition() + " 位";
         return Result.ok(tip, reservation);
     }

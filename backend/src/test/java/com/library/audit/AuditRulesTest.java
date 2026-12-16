@@ -1,5 +1,6 @@
 package com.library.audit;
 
+import com.library.config.RuleProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @DisplayName("AuditRules：巡检规则规约表契约")
 class AuditRulesTest {
 
-    private static final List<AuditRule> RULES = AuditRules.ALL;
+    private static final List<AuditRule> RULES = AuditRules.build(new RuleProperties());
 
     @Test
     @DisplayName("规则共 14 项检查（R1-R8 + R9a/R9b + R10a-R10d）")

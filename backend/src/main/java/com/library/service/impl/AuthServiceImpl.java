@@ -5,10 +5,10 @@ import cn.hutool.crypto.digest.BCrypt;
 import cn.hutool.crypto.digest.DigestUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.library.common.constant.FineConstant;
 import com.library.common.constant.NotificationConstant;
 import com.library.common.constant.RoleConstant;
 import com.library.common.exception.BusinessException;
+import com.library.config.RuleProperties;
 import com.library.dto.LoginDTO;
 import com.library.dto.RegisterDTO;
 import com.library.entity.SysUser;
@@ -57,6 +57,7 @@ public class AuthServiceImpl implements AuthService {
     private final RegistrationRateLimiter registrationRateLimiter;
     private final ApplicationEventPublisher eventPublisher;
     private final TokenBlacklist tokenBlacklist;
+    private final RuleProperties ruleProperties;
 
     @Override
     public LoginVO login(LoginDTO dto) {
@@ -167,7 +168,7 @@ public class AuthServiceImpl implements AuthService {
         user.setPhone(phone);
         user.setStatus(1);
         user.setBorrowedCount(0);
-        user.setBorrowLimit(FineConstant.MAX_BORROW);
+        user.setBorrowLimit(ruleProperties.getMaxBorrow());
         user.setMaxUnpaid(BigDecimal.ZERO);
         user.setValidUntil(null);
         user.setEmail(StrUtil.isBlank(dto.getEmail()) ? null : StrUtil.trim(dto.getEmail()));
@@ -190,8 +191,8 @@ public class AuthServiceImpl implements AuthService {
         // 欢迎通知（AFTER_COMMIT 落库，不影响注册主流程）
         eventPublisher.publishEvent(new NotificationEvent(user.getId(),
                 NotificationConstant.TYPE_WELCOME, "欢迎使用 LibMS",
-                "读者证号 " + readerNo + " 已开通，默认最多可借 " + FineConstant.MAX_BORROW
-                        + " 册、借期 " + FineConstant.BORROW_DAYS + " 天，可在个人中心维护通知邮箱。",
+                "读者证号 " + readerNo + " 已开通，默认最多可借 " + ruleProperties.getMaxBorrow()
+                        + " 册、借期 " + ruleProperties.getBorrowDays() + " 天，可在个人中心维护通知邮箱。",
                 NotificationConstant.BIZ_USER, user.getId(), "WELCOME:" + user.getId()));
 
         // 注册即登录：返回与登录一致的令牌结构，前端无需再发一次登录请求

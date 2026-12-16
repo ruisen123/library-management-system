@@ -11,6 +11,7 @@ import com.library.common.constant.BorrowStatusConstant;
 import com.library.common.constant.FineConstant;
 import com.library.common.exception.BusinessException;
 import com.library.common.constant.RoleConstant;
+import com.library.config.RuleProperties;
 import com.library.dto.PasswordDTO;
 import com.library.dto.ProfileDTO;
 import com.library.dto.UserDTO;
@@ -44,6 +45,7 @@ public class UserServiceImpl implements UserService {
     private final FineRecordMapper fineRecordMapper;
     private final OperationLogService operationLogService;
     private final ReservationService reservationService;
+    private final RuleProperties ruleProperties;
 
     @Override
     public IPage<SysUser> page(int page, int size, String role, String keyword, Integer status) {
@@ -117,7 +119,7 @@ public class UserServiceImpl implements UserService {
         user.setPhone(dto.getPhone());
         user.setStatus(1);
         user.setBorrowedCount(0);
-        user.setBorrowLimit(dto.getBorrowLimit() == null ? FineConstant.MAX_BORROW : dto.getBorrowLimit());
+        user.setBorrowLimit(dto.getBorrowLimit() == null ? ruleProperties.getMaxBorrow() : dto.getBorrowLimit());
         user.setMaxUnpaid(dto.getMaxUnpaid() == null ? BigDecimal.ZERO : dto.getMaxUnpaid());
         user.setValidUntil(dto.getValidUntil());
         user.setEmail(StrUtil.isBlank(dto.getEmail()) ? null : StrUtil.trim(dto.getEmail()));
@@ -192,14 +194,14 @@ public class UserServiceImpl implements UserService {
                 // gender 列 NOT NULL：空值兜底为 0（与 add()/updateProfile() 口径一致，避免 NULL 触发完整性约束异常）
                 .set(SysUser::getGender, dto.getGender() == null ? 0 : dto.getGender())
                 .set(SysUser::getPhone, dto.getPhone())
-                .set(SysUser::getBorrowLimit, dto.getBorrowLimit() == null ? FineConstant.MAX_BORROW : dto.getBorrowLimit())
+                .set(SysUser::getBorrowLimit, dto.getBorrowLimit() == null ? ruleProperties.getMaxBorrow() : dto.getBorrowLimit())
                 .set(SysUser::getMaxUnpaid, dto.getMaxUnpaid() == null ? BigDecimal.ZERO : dto.getMaxUnpaid())
                 .set(SysUser::getValidUntil, dto.getValidUntil())
                 .set(SysUser::getEmail, StrUtil.isBlank(dto.getEmail()) ? null : StrUtil.trim(dto.getEmail()))
                 .set(SysUser::getEmailNotify, dto.getEmailNotify() == null ? 1 : dto.getEmailNotify());
         sysUserMapper.update(null, wrapper);
         operationLogService.record("USER_UPDATE", "编辑用户ID " + dto.getId() + "（角色→" + dto.getRole()
-                + "，可借上限→" + (dto.getBorrowLimit() == null ? FineConstant.MAX_BORROW : dto.getBorrowLimit())
+                + "，可借上限→" + (dto.getBorrowLimit() == null ? ruleProperties.getMaxBorrow() : dto.getBorrowLimit())
                 + "，最大欠费→" + (dto.getMaxUnpaid() == null ? "0.00" : dto.getMaxUnpaid().toPlainString()) + "）");
     }
 

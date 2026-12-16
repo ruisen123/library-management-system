@@ -116,6 +116,18 @@ app:
       batch-size: ${MAIL_BATCH_SIZE:50}
       skip-if-read: ${MAIL_SKIP_IF_READ:true}
 
+# ---- 业务规则（libms.rules.*）----
+# 借期 / 续借 / 默认可借上限 / 日罚金单价 / 预约取书保留天数收敛于此（RuleProperties 绑定）；
+# 后端各业务点与巡检 R8 的文案/SQL 同源读取，默认值与改造前的 FineConstant/ReservationConstant 一致。
+# 可用环境变量 LIBMS_RULES_* 或启动参数 --libms.rules.xxx=... 覆盖；改完仍需同步写死默认值的测试断言与文档。
+libms:
+  rules:
+    borrow-days: ${LIBMS_RULES_BORROW_DAYS:30}          # 借期（天）
+    renew-days: ${LIBMS_RULES_RENEW_DAYS:30}           # 续借延长天数
+    max-borrow: ${LIBMS_RULES_MAX_BORROW:5}            # 读者未单独设置 borrow_limit 时的默认可借上限（册）
+    fine-per-day: ${LIBMS_RULES_FINE_PER_DAY:0.5}      # 逾期罚金单价（元/天）；巡检 R8 同源
+    ready-hold-days: ${LIBMS_RULES_READY_HOLD_DAYS:7}  # 预约到书后保留天数
+
 # ---- CORS 跨域（生产收紧：仅允许配置的前端来源携带凭证，默认开发端口）----
 cors:
   # 逗号分隔多个来源：vite server.host=127.0.0.1 时控制台打印 127 地址，

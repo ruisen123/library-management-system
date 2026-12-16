@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.library.common.constant.BorrowStatusConstant;
 import com.library.common.constant.FineConstant;
 import com.library.common.exception.BusinessException;
+import com.library.config.RuleProperties;
 import com.library.entity.BorrowRecord;
 import com.library.entity.FineRecord;
 import com.library.entity.SysUser;
@@ -26,6 +27,7 @@ public class ReaderPolicyService {
 
     private final FineRecordMapper fineRecordMapper;
     private final BorrowRecordMapper borrowRecordMapper;
+    private final RuleProperties ruleProperties;
 
     /** 借阅证过期后允许还书/缴费，但不能再借书、续借或预约 */
     public void assertCardValid(SysUser reader, String action) {
@@ -43,7 +45,7 @@ public class ReaderPolicyService {
         if (reader == null) {
             return;
         }
-        int limit = reader.getBorrowLimit() == null ? FineConstant.MAX_BORROW : reader.getBorrowLimit();
+        int limit = reader.getBorrowLimit() == null ? ruleProperties.getMaxBorrow() : reader.getBorrowLimit();
         if (limit <= 0) {
             throw new BusinessException("该读者当前不可借（可借额度为 0），无法" + action);
         }
@@ -105,7 +107,7 @@ public class ReaderPolicyService {
         if (reader.getValidUntil() != null && reader.getValidUntil().isBefore(LocalDate.now())) {
             return false;
         }
-        int limit = reader.getBorrowLimit() == null ? FineConstant.MAX_BORROW : reader.getBorrowLimit();
+        int limit = reader.getBorrowLimit() == null ? ruleProperties.getMaxBorrow() : reader.getBorrowLimit();
         if (limit <= 0 || (reader.getBorrowedCount() != null && reader.getBorrowedCount() >= limit)) {
             return false;
         }
