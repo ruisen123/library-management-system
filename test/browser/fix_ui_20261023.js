@@ -2,6 +2,7 @@
 // 覆盖：导出失败不再假成功 / 预约队列页签 / 馆员可借数扣待取 / 助手规则动态化
 // 依赖：后端 8080 + 前端 5173 + playwright；运行前种子已重置
 const { chromium } = require('playwright');
+const { waitFor } = require('./wait_helpers');
 const BASE = 'http://localhost:5173';
 const API = 'http://localhost:8080';
 const results = [];
@@ -36,7 +37,12 @@ async function loginRole(page, tid) {
   await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
   await page.click('[data-testid="' + tid + '"]');
   await page.waitForURL((u) => !u.pathname.endsWith('/login'), { timeout: 8000 });
-  await page.waitForTimeout(700);
+  // F-3：等登录后布局与内容区渲染完成（原固定 700ms）
+  await waitFor(page, () => {
+    const layout = document.querySelector('.layout-root');
+    const main = document.querySelector('.layout-main');
+    return !!layout && !!main && (main.innerText || '').trim().length > 0 && !document.querySelector('.login-page');
+  }, null, { timeout: 15000 }).catch(() => {});
 }
 
 (async () => {
@@ -56,22 +62,30 @@ async function loginRole(page, tid) {
   // —— 1. 助手规则：不得再出现"累计罚金达到 5 元"这类硬编码
   await loginRole(page, 'quick-login-reader');
   await page.click('[data-testid="assistant-fab"]');
-  await page.waitForTimeout(500);
+  // F-3：等助手抽屉快捷问题按钮可见（原固定 500ms）
+  await page.locator('.quick-chip:has-text("借阅规则")').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
   await page.locator('.quick-chip:has-text("借阅规则")').click();
-  await page.waitForTimeout(1500);
+  // F-3：等助手回复完成（“正在查…”气泡消失且机器人气泡 ≥2 条），原固定 1500ms；超时不抛错，仍按原断言判失败
+  await waitFor(page, () => {
+    const bubbles = document.querySelectorAll('.msg--bot .msg-bubble');
+    return bubbles.length >= 2 && !document.querySelector('.msg-thinking');
+  }, null, { timeout: 10000 }).catch(() => {});
   const botText = (await page.locator('.msg--bot .msg-bubble').last().textContent().catch(() => '')) || '';
   pass('U1 助手规则来自后端且不再硬编码 5 元阈值',
     botText.includes('新读者默认可借') && !botText.includes('累计罚金达到'),
     botText.replace(/\s+/g, ' ').slice(0, 90));
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(300);
+  // F-3：等助手抽屉关闭（原固定 300ms）
+  await page.locator('.el-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
 
   // —— 2. 预约队列页签（馆员可见、无回收按钮；管理员有回收按钮）
   await loginRole(page, 'quick-login-librarian');
   await page.goto(BASE + '/borrow-record', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(800);
+  // F-3：等借阅记录页的页签渲染（原固定 800ms）
+  await page.locator('.el-tabs__item:has-text("预约队列")').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   await page.locator('.el-tabs__item:has-text("预约队列")').first().click();
-  await page.waitForTimeout(1200);
+  // F-3：等预约队列数据行渲染（原固定 1200ms）；超时不抛错，仍按原断言判失败
+  await waitFor(page, () => document.querySelectorAll('[data-testid="reservation-queue-table"] .el-table__row').length > 0, null, { timeout: 10000 }).catch(() => {});
   const queueRows = await page.locator('[data-testid="reservation-queue-table"] .el-table__row').count();
   const queueText = (await page.locator('[data-testid="reservation-queue-table"]').textContent().catch(() => '')) || '';
   pass('U2 馆员可见预约队列且有数据',
@@ -82,24 +96,38 @@ async function loginRole(page, tid) {
 
   await loginRole(page, 'quick-login-admin');
   await page.goto(BASE + '/borrow-record', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(800);
+  // F-3：等借阅记录页的页签渲染（原固定 800ms）
+  await page.locator('.el-tabs__item:has-text("预约队列")').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   await page.locator('.el-tabs__item:has-text("预约队列")').first().click();
-  await page.waitForTimeout(800);
+  // F-3：等预约队列数据行渲染（原固定 800ms）；超时不抛错，仍按原断言判失败
+  await waitFor(page, () => document.querySelectorAll('[data-testid="reservation-queue-table"] .el-table__row').length > 0, null, { timeout: 10000 }).catch(() => {});
   pass('U4 管理员可见"回收过期预约"按钮',
     (await page.locator('[data-testid="reservation-expire"]').count()) === 1);
 
   // —— 3. 馆员借还办理：可借数必须扣掉待取预约（book2 stock=3, 待取=1 → 显示 2）
   await loginRole(page, 'quick-login-librarian');
   await page.goto(BASE + '/borrow-handle', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(800);
+  // F-3：等借还页读者输入框可见（原固定 800ms）
+  await page.locator('input[data-testid="borrow-reader-input"]').waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   await page.fill('input[data-testid="borrow-reader-input"]', 'R20260001');
   await page.click('[data-testid="borrow-reader-search"]');
-  await page.waitForTimeout(900);
+  // F-3：等读者查询结果行出现（原固定 900ms）
+  await page.locator('[data-testid="borrow-reader-table"] .el-table__row').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   await page.locator('[data-testid="borrow-reader-table"] .el-table__row').first().click();
-  await page.waitForTimeout(500);
+  // F-3：等选中读者生效（读者卡显示姓名且加载遮罩消失），原固定 500ms
+  await waitFor(page, () => {
+    const name = document.querySelector('.reader-panel .reader-id__name');
+    if (!name || !(name.textContent || '').trim()) return false;
+    const masks = [...document.querySelectorAll('.reader-panel .el-loading-mask')].filter((m) => m.offsetWidth > 0 || m.offsetHeight > 0);
+    return masks.length === 0;
+  }, null, { timeout: 8000 }).catch(() => {});
   await page.fill('input[data-testid="borrow-book-input"]', '算法导论');
   await page.click('[data-testid="borrow-book-search"]');
-  await page.waitForTimeout(900);
+  // F-3：等图书查询结果含“算法导论”行出现（原固定 900ms）；超时不抛错，仍按原断言判失败
+  await waitFor(page, () => {
+    const rows = [...document.querySelectorAll('[data-testid="borrow-book-table"] .el-table__row')];
+    return rows.some((r) => (r.textContent || '').includes('算法导论'));
+  }, null, { timeout: 10000 }).catch(() => {});
   const stockCell = (
     await page
       .locator('[data-testid="borrow-book-table"] .el-table__row:has-text("算法导论") td')
@@ -112,7 +140,12 @@ async function loginRole(page, tid) {
   // —— 4. 管理员导出失败：不得下载坏 JSON、不得提示"已开始下载"
   await loginRole(page, 'quick-login-admin');
   await page.goto(BASE + '/dashboard', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1000);
+  // F-3：等总览页日期范围控件可见且加载遮罩消失（原固定 1000ms）
+  await page.locator('.el-range-editor input').first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+  await waitFor(page, () => {
+    const masks = [...document.querySelectorAll('.el-loading-mask')].filter((m) => m.offsetWidth > 0 || m.offsetHeight > 0);
+    return masks.length === 0;
+  }, null, { timeout: 15000 }).catch(() => {});
   // 2026-12-08：原来绑 .report-actions（报表卡片内的布局类名）。2026-12-07 UI 重排把
   // 报表导出从页尾卡片移到 PageHeader 后，该类名不再存在，此处等 30s 超时、套件 exit 2
   // （CI 的 regression job 因此变红）。
@@ -124,7 +157,14 @@ async function loginRole(page, tid) {
   await rangeInputs.nth(1).fill('2026-10-23');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(500);
+  // F-3：等日期范围输入值落定且选择器浮层关闭（原固定 500ms）
+  await waitFor(page, () => {
+    const ins = [...document.querySelectorAll('.el-range-editor input')];
+    if (ins.length < 2) return false;
+    if (ins[0].value !== '2020-01-01' || ins[1].value !== '2026-10-23') return false;
+    const poppers = [...document.querySelectorAll('.el-picker__popper')].filter((p) => p.offsetWidth > 0 || p.offsetHeight > 0);
+    return poppers.length === 0;
+  }, null, { timeout: 3000 }).catch(() => {});
   console.log('[debug] export range =',
     await rangeInputs.nth(0).inputValue().catch(() => '?'), '~',
     await rangeInputs.nth(1).inputValue().catch(() => '?'));
@@ -132,7 +172,11 @@ async function loginRole(page, tid) {
   const downloadPromise = page.waitForEvent('download', { timeout: 6000 }).catch(() => null);
   await exportBtn.click({ force: true });
   // 先读错误提示（ElMessage 默认 3 秒消失），再等下载事件超时
-  await page.waitForTimeout(1200);
+  // F-3：等含“366”的错误提示出现再读取（原固定 1200ms）；超时不抛错，仍按原断言判失败
+  await waitFor(page, () => {
+    const msgs = [...document.querySelectorAll('.el-message')].map((e) => e.textContent || '');
+    return msgs.some((t) => t.includes('366'));
+  }, null, { timeout: 5000 }).catch(() => {});
   const messages = (await page.locator('.el-message').allTextContents()).join(' | ');
   const download = await downloadPromise;
   pass('U6 导出超区间：没有触发文件下载', download === null, download ? download.suggestedFilename() : 'no download');
