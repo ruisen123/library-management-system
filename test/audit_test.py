@@ -30,7 +30,9 @@ try:
 except Exception:
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-JAVA_RULES = os.path.join(ROOT, "backend", "src", "main", "java", "com", "library", "audit", "AuditRules.java")
+# B03-B 起规则定义按规则族拆到 audit/rules/ 下的 Provider（经 AuditRuleRegistry 有序注册），
+# 静态解析扫描该目录全部 .java 源文件（不再只读 AuditRules.java 门面）。
+JAVA_RULES_DIR = os.path.join(ROOT, "backend", "src", "main", "java", "com", "library", "audit", "rules")
 JAVA_RULE_PROPERTIES = os.path.join(ROOT, "backend", "src", "main", "java", "com", "library", "config", "RuleProperties.java")
 # 口径表随仓库分发（test/fixtures/），是全环境唯一事实源，CI 与本机一致。
 TABLE_MD = os.path.join(ROOT, "test", "fixtures", "巡检规则口径表.md")
@@ -141,14 +143,19 @@ def default_rule_placeholders():
 
 
 def parse_java_rules():
-    """从 Java 规约表提取 {编号: 判定SQL}（第一条 SELECT 即判定 SQL，第二条为定位 SQL）。
+    """从 Java 规则 Provider 提取 {编号: 判定SQL}（第一条 SELECT 即判定 SQL，第二条为定位 SQL）。
 
+    B03-B 起规则定义按规则族拆到 audit/rules/ 下的 Provider（经 AuditRuleRegistry 有序注册），
+    这里按文件名排序读取该目录全部 .java 源文件，再按 `new AuditRule(` 切块提取。
     支持字符串字面量 + 规则变量（如 finePerDay）+ 字符串字面量的拼接（R8 由配置同源生成）；
     变量按 RuleProperties 默认值代入。其它规则仍是单个字面量，行为不变。
     """
-    if not os.path.isfile(JAVA_RULES):
+    if not os.path.isdir(JAVA_RULES_DIR):
         return None
-    src = open(JAVA_RULES, encoding="utf-8").read()
+    src = ""
+    for name in sorted(os.listdir(JAVA_RULES_DIR)):
+        if name.endswith(".java"):
+            src += open(os.path.join(JAVA_RULES_DIR, name), encoding="utf-8").read() + "\n"
     placeholders = default_rule_placeholders()
     out = {}
     for chunk in src.split("new AuditRule(")[1:]:
