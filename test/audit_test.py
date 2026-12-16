@@ -31,6 +31,7 @@ except Exception:
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 JAVA_RULES = os.path.join(ROOT, "backend", "src", "main", "java", "com", "library", "audit", "AuditRules.java")
+JAVA_RULE_PROPERTIES = os.path.join(ROOT, "backend", "src", "main", "java", "com", "library", "config", "RuleProperties.java")
 # 口径表随仓库分发（test/fixtures/），是全环境唯一事实源，CI 与本机一致。
 TABLE_MD = os.path.join(ROOT, "test", "fixtures", "巡检规则口径表.md")
 BUSINESS_TABLES = ("sys_user", "category", "publisher", "book", "borrow_record", "fine_record", "notice")
@@ -125,17 +126,39 @@ def baseline_check():
     print("  [OK] 种子基线校验通过：6/4/4/6/8/3/3/3")
 
 
+def default_rule_placeholders():
+    """R8 的判定 SQL 自 B01-B 起由 AuditRules.build(RuleProperties) 运行时拼接（罚金单价同源）。
+
+    静态比对口径表时按 RuleProperties 源码里的默认值代入，不在本文件写死金额。
+    """
+    vals = {}
+    if os.path.isfile(JAVA_RULE_PROPERTIES):
+        psrc = open(JAVA_RULE_PROPERTIES, encoding="utf-8").read()
+        m = re.search(r'private\s+double\s+finePerDay\s*=\s*([0-9.]+)\s*;', psrc)
+        if m:
+            vals["finePerDay"] = repr(float(m.group(1)))
+    return vals
+
+
 def parse_java_rules():
-    """从 Java 规约表提取 {编号: 判定SQL}（第一条 SELECT 即判定 SQL，第二条为定位 SQL）。"""
+    """从 Java 规约表提取 {编号: 判定SQL}（第一条 SELECT 即判定 SQL，第二条为定位 SQL）。
+
+    支持字符串字面量 + 规则变量（如 finePerDay）+ 字符串字面量的拼接（R8 由配置同源生成）；
+    变量按 RuleProperties 默认值代入。其它规则仍是单个字面量，行为不变。
+    """
     if not os.path.isfile(JAVA_RULES):
         return None
     src = open(JAVA_RULES, encoding="utf-8").read()
+    placeholders = default_rule_placeholders()
     out = {}
     for chunk in src.split("new AuditRule(")[1:]:
         m_id = re.search(r'"([A-Za-z0-9]+)"', chunk)
-        m_sql = re.search(r'"(SELECT[^"]+)"', chunk)
+        m_sql = re.search(r'"(SELECT[^"]*)"((?:\s*\+\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*\+\s*)?"[^"]*")*)', chunk)
         if m_id and m_sql:
-            out[m_id.group(1)] = m_sql.group(1).strip()
+            sql = m_sql.group(1)
+            for var, lit in re.findall(r'\+\s*([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*"([^"]*)"', m_sql.group(2)):
+                sql += placeholders.get(var, "+" + var + "+") + lit
+            out[m_id.group(1)] = sql.strip()
     return out
 
 
