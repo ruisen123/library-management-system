@@ -6,7 +6,8 @@
 
 断言项（与 README「技术栈」一节的规模描述一一对应）：
     · 控制器数量、@XxxMapping 接口数量
-    · frontend/src/views 下的页面组件数量
+    · frontend/src/views 下的页面组件数量（views 根与 admin/librarian/reader 一级子目录；
+      更深层的 .vue 是页面内部拆出的子组件，不计入页面数）
     · docs/04_数据库设计.sql 中 CREATE TABLE 数量
 
 只做静态统计，不连接数据库、不启动服务，因此可在任意环境重复执行。
@@ -41,7 +42,17 @@ def count_endpoints():
 
 
 def count_views():
-    return len(list(VIEWS_DIR.rglob('*.vue')))
+    """页面组件 = views/*.vue + views/{admin,librarian,reader}/*.vue。
+
+    views/<角色>/<页面>/ 下的 .vue 是页面拆出的子组件（例如 librarian/borrow/），
+    不是路由页面，不计入 README 的“17 个页面组件”口径。
+    """
+    files = list(VIEWS_DIR.glob('*.vue'))
+    for role in ('admin', 'librarian', 'reader'):
+        role_dir = VIEWS_DIR / role
+        if role_dir.is_dir():
+            files.extend(role_dir.glob('*.vue'))
+    return len(files)
 
 
 def count_tables():
