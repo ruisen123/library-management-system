@@ -8,7 +8,8 @@ async function loginRole(page, tid) {
   await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
   await page.click('[data-testid="' + tid + '"]');
   await page.waitForURL((u) => !u.pathname.endsWith('/login'), { timeout: 10000 });
-  await page.waitForTimeout(700);
+  // F-3：等登录后应用外壳渲染完成（.el-main 可见，原固定 700ms）
+  await page.locator('.el-main').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
 }
 (async () => {
   const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP localhost 127.0.0.1'] });
@@ -18,9 +19,11 @@ async function loginRole(page, tid) {
   page.on('pageerror', (e) => errs.push(String(e)));
   await loginRole(page, 'quick-login-reader');
   await page.goto(BASE + '/book-search', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1800);
+  // F-3：等找书页书卡渲染（原固定 1800ms）
+  await page.locator('.book-card').first().waitFor({ state: 'visible', timeout: 12000 });
   await page.locator('.book-card').first().click();
-  await page.waitForTimeout(1500);
+  // F-3：等详情弹窗「完整详情页」入口出现（原固定 1500ms）
+  await page.locator('[data-testid="detail-open-full"]').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   const link = page.locator('[data-testid="detail-open-full"]');
   const cnt = await link.count();
   const href = cnt ? await link.getAttribute('href') : '';
@@ -32,7 +35,8 @@ async function loginRole(page, tid) {
     popped = np;
     popped.on('pageerror', () => { pageErr++; });
     await popped.waitForLoadState('domcontentloaded');
-    await popped.waitForTimeout(2000);
+    // F-3：等新标签图书详情页真实内容渲染（hero 书名出现，原固定 2000ms）
+    await popped.locator('.hero-title').waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   }
   const url = popped ? popped.url() : '';
   const body = popped ? ((await popped.locator('body').textContent().catch(() => '')) || '') : '';

@@ -1,5 +1,6 @@
 // 2026-10-25：图书详情页改造验证（封面/数字卡/同类推荐，与接口同源比对）
 const { chromium } = require('playwright');
+const { waitFor } = require('./wait_helpers');
 const BASE = 'http://localhost:5173';
 const API = 'http://localhost:8080';
 const results = [];
@@ -9,7 +10,8 @@ async function loginRole(page, tid) {
   await page.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
   await page.click('[data-testid="' + tid + '"]');
   await page.waitForURL((u) => !u.pathname.endsWith('/login'), { timeout: 10000 });
-  await page.waitForTimeout(700);
+  // F-3：等登录后应用外壳渲染完成（.el-main 可见，原固定 700ms）
+  await page.locator('.el-main').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
 }
 (async () => {
   const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP localhost 127.0.0.1'] });
@@ -28,7 +30,12 @@ async function loginRole(page, tid) {
   const expectSame = sameApi.filter((b) => b.id !== book.id).slice(0, 5).map((b) => b.title);
   console.log('接口：book.id=' + book.id + ' categoryId=' + catId + ' 同类数=' + sameApi.length);
   await page.goto(BASE + '/book-detail/1', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(2200);
+  // F-3：等详情页数据与同类推荐加载完成（v-loading 遮罩消失且 hero 渲染，原固定 2200ms）
+  await waitFor(page, () => {
+    const hero = document.querySelector('.hero-stats');
+    const mask = document.querySelector('.libms-page .el-loading-mask');
+    return !!(hero && !mask);
+  }, null, { timeout: 10000 }).catch(() => {});
   const coverImg = await page.locator('.hero-cover .book-cover__img').count();
   const coverFallback = await page.locator('.hero-cover .book-cover__fallback').count();
   pass('V1 详情页出现封面（真图或生成封面）', coverImg + coverFallback >= 1, 'img=' + coverImg + ' fallback=' + coverFallback);
@@ -45,9 +52,11 @@ async function loginRole(page, tid) {
   const desc = (await page.locator('.sec-text').first().textContent().catch(() => '')) || '';
   pass('V6 简介区块存在且有内容', desc.trim().length > 0, 'len=' + desc.trim().length);
   await page.goto(BASE + '/book-search', { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1800);
+  // F-3：等找书页书卡渲染（原固定 1800ms）
+  await page.locator('.book-card').first().waitFor({ state: 'visible', timeout: 12000 });
   await page.locator('.book-card').first().click();
-  await page.waitForTimeout(1200);
+  // F-3：等详情弹窗「完整详情页」入口出现（原固定 1200ms）
+  await page.locator('[data-testid="detail-open-full"]').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   const linkTxt = (await page.locator('[data-testid="detail-open-full"]').textContent().catch(() => '')) || '';
   pass('V7 入口文案已改为中性表述（不再许诺「完整详情」）', linkTxt.indexOf('图书详情页') >= 0 && linkTxt.indexOf('完整详情') < 0, 'text=' + linkTxt.trim());
   pass('V8 全程无 JS 运行时错误', errs.length === 0, errs.slice(0, 2).join(' | ').slice(0, 120));
