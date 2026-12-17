@@ -223,9 +223,9 @@ flow("2.10b 新口令可登录", t_new is not None and code(b_new) == 200)
 R = t_new  # 旧 R 已失效，切换为新令牌继续后续用例
 _, b_old = login("reader001", "123456")
 flow("2.10c 旧口令已失效", code(b_old) == 500, msg(b_old))
-api("PUT", "/profile/password", R, {"oldPassword": "e2ePass1", "newPassword": "123456"})
+api("PUT", "/profile/password", R, {"oldPassword": "e2ePass1", "newPassword": "e2ePass2"})
 flow("2.10d 改密码留痕(UPDATE_PASSWORD)", log_has("UPDATE_PASSWORD") >= 1)
-R, _ = login("reader001")  # 改回密码再次使上一令牌失效，刷新令牌供后续阶段使用
+R, _ = login("reader001", "e2ePass2")  # 再次改密使上一令牌失效，刷新令牌供后续阶段使用
 
 # ============ 阶段 3：管理员流程 ============
 print("\n【阶段 3】管理员流程（ADMIN）")

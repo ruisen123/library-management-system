@@ -85,7 +85,7 @@
             v-model="pwdForm.newPassword"
             type="password"
             show-password
-            placeholder="请输入新密码"
+            placeholder="8-30 位，含字母和数字"
           />
         </el-form-item>
         <el-form-item label="确认新密码" prop="confirm">
@@ -182,7 +182,14 @@ const pwdRef = ref(null)
 const pwdForm = reactive({ oldPassword: '', newPassword: '', confirm: '' })
 const pwdRules = {
   oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
-  newPassword: [{ required: true, message: '请输入新密码', trigger: 'blur' }],
+  newPassword: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    {
+      pattern: /^(?=.*[A-Za-z])(?=.*\d).{8,30}$/,
+      message: '新密码需 8-30 位，且同时包含字母和数字',
+      trigger: 'blur'
+    }
+  ],
   confirm: [
     { required: true, message: '请再次输入新密码', trigger: 'blur' },
     {
