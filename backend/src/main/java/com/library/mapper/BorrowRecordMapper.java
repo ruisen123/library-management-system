@@ -22,4 +22,11 @@ public interface BorrowRecordMapper extends BaseMapper<BorrowRecord> {
      */
     @Select("SELECT DATEDIFF(#{today}, due_date) FROM borrow_record WHERE id = #{id}")
     Long selectOverdueDays(@Param("id") Long id, @Param("today") LocalDate today);
+
+    /**
+     * 按主键当前读并锁定借阅记录行（FOR UPDATE；borrow_record 无逻辑删除列，直接按主键）。
+     * 续借事务第一条语句即调用，先锁流水行再锁图书行、读者行（锁序 borrow_record -> book -> sys_user）。
+     */
+    @Select("SELECT * FROM borrow_record WHERE id = #{id} FOR UPDATE")
+    BorrowRecord selectByIdForUpdate(@Param("id") Long id);
 }
