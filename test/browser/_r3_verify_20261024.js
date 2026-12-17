@@ -41,10 +41,10 @@ async function loginRole(page, tid) {
   await page.locator('.el-dialog:visible').first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   await page.locator('.el-dialog .cover-editor').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   const dlg = page.locator('.el-dialog:visible').first();
-  const hasCoverItem = await dlg.locator('.el-form-item:has-text("封面地址")').count();
+  const hasCoverItem = await dlg.locator('.el-form-item:has(.cover-editor)').count();
   pass('B3 新增弹窗有封面地址字段', hasCoverItem >= 1, 'count=' + hasCoverItem);
-  const coverItem = dlg.locator('.el-form-item:has-text("封面地址")');
-  const input = coverItem.locator('input').first();
+  const coverItem = dlg.locator('.el-form-item:has(.cover-editor)');
+  const input = coverItem.locator('.cover-url input').first();
   await input.fill('/covers/9787111544937.jpg');
   // F-3：等封面预览切到新地址并真正加载成功（原固定 1000ms）
   await waitFor(page, () => {
