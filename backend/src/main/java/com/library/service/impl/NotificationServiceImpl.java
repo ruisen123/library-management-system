@@ -258,9 +258,11 @@ public class NotificationServiceImpl implements NotificationService {
                     created++;
                 }
             } else if (!b.getDueDate().isAfter(dueLine)) {
+                // 键含应还日期：续借后新到期日再次进入提醒窗口可重新提醒；逾期不可续借，OVERDUE 无需日期
                 if (create(b.getUserId(), NotificationConstant.TYPE_DUE_SOON, "到期提醒",
                         "您借阅的《" + title + "》将于 " + b.getDueDate() + " 到期，请及时归还或办理续借。",
-                        NotificationConstant.BIZ_BORROW, b.getId(), "DUE_SOON:" + b.getId())) {
+                        NotificationConstant.BIZ_BORROW, b.getId(),
+                        "DUE_SOON:" + b.getId() + ":" + b.getDueDate())) {
                     created++;
                 }
             }
