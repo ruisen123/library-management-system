@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 
@@ -37,15 +38,39 @@ public class ApiDocsAccessFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        String uri = request.getRequestURI();
-        for (String path : DOC_PATHS) {
-            if (uri.startsWith(path)) {
-                response.setStatus(HttpServletResponse.SC_NOT_FOUND);
-                response.setContentType("application/json;charset=UTF-8");
-                response.getWriter().write("{\"code\":404,\"msg\":\"接口不存在\"}");
-                return;
-            }
+        if (isDocsRequest(request)) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            response.setContentType("application/json;charset=UTF-8");
+            response.getWriter().write("{\"code\":404,\"msg\":\"接口不存在\"}");
+            return;
         }
         chain.doFilter(request, response);
+    }
+
+    /**
+     * 不能用原始 request.getRequestURI() 做前缀判断：它保留 %XX 原样编码，而 Tomcat 在映射前
+     * 会先解码、去掉 ; 路径参数、合并重复斜杠并归一化 ./ 与 ../，于是 /%64oc.html 这类编码路径
+     * 不命中原始字符串前缀判断，却仍会被映射到 /doc.html 等文档资源。
+     * 对两个与容器实际映射等价的路径来源分别判定，任一命中即视为文档请求：
+     * 1) getServletPath()：Tomcat 解码并归一化后的映射路径（覆盖 ./、../、重复斜杠、路径参数）；
+     * 2) UrlPathHelper.getPathWithinApplication()：Spring 解码、去路径参数、合并重复斜杠后的应用内路径。
+     */
+    private static boolean isDocsRequest(HttpServletRequest request) {
+        if (matchesDocsPath(request.getServletPath())) {
+            return true;
+        }
+        return matchesDocsPath(UrlPathHelper.defaultInstance.getPathWithinApplication(request));
+    }
+
+    private static boolean matchesDocsPath(String path) {
+        if (path == null) {
+            return false;
+        }
+        for (String docPath : DOC_PATHS) {
+            if (path.startsWith(docPath)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
