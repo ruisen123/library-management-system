@@ -28,6 +28,7 @@ import com.library.utils.SqlLikeUtils;
 import com.library.vo.BookImportResultVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -142,11 +143,13 @@ public class BookServiceImpl implements BookService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void update(Long id, BookDTO dto) {
         // 先对图书行加锁再读取/校验/更新：借书事务的条件扣减（UPDATE book SET stock=stock-1）
         // 持有同一行 X 锁，二者互斥。否则并发借书可在"统计在借数"与"整行 set stock"之间提交，
         // 编辑会用旧 stock 覆盖借书的扣减，造成库存虚增（total-stock 与在借数不再相等，巡检 R1 事后才报）。
+        // 本事务 READ COMMITTED：下面读预约/在借计数是语句级新快照；库存增加后调用的
+        // promoteAfterReturn（加入本事务）读到的也是最新已提交状态，不会沿用加锁前的旧快照。
         bookMapper.lockByIdForUpdate(id);
         Book exist = bookMapper.selectByIdForUpdate(id);
         if (exist == null) {

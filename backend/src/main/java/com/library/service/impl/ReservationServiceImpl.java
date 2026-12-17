@@ -33,6 +33,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -52,8 +54,13 @@ import java.util.stream.Collectors;
 /**
  * 预约排队服务实现
  *
- * 并发口径：
- * - 预约序号在锁定图书行后分配（FOR UPDATE），同书并发预约不会拿到相同 queue_no；
+ * 并发口径（2026-12-17 死锁修复后定稿）：
+ * - 同书的预约/取消/顺延/借还全部由图书行锁（SELECT ... FOR UPDATE）串行化，锁序固定为 book -> reservation；
+ * - 预约写事务统一以 READ COMMITTED 运行：普通读是语句级新快照（加锁后总能读到最新已提交状态），
+ *   而 FOR UPDATE 当前读只锁实际匹配的记录、不加间隙锁——避免 REPEATABLE READ 下范围当前读对
+ *   "相邻书"的索引记录/间隙加锁，造成跨书阻塞与 AB-BA 死锁；
+ * - 预约序号用不加锁的普通读取 MAX（见 ReservationMapper.selectMaxQueueNo）：图书行锁已保证同书串行，
+ *   不锁预约表就彻底没有跨书锁耦合；
  * - 状态流转全部使用条件更新（WHERE status=...），重复提交/定时任务与手动触发并发时最多成功一次；
  * - 待取书不扣库存，借书时以"待取预约数"保护队首，保持巡检 R1 的库存口径不变。
  */
@@ -76,13 +83,14 @@ public class ReservationServiceImpl implements ReservationService {
     private final AtomicBoolean expiring = new AtomicBoolean(false);
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public Reservation reserve(Long userId, Long bookId) {
         if (userId == null || bookId == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "读者与图书不能为空");
         }
-        // 先锁图书行，再建立本事务的读视图：之后的读者/预约普通读都能看到并发 reserve
-        // 已提交的结果；同书并发已被图书行锁串行化，无需再锁预约表。
+        // 先锁图书行：同书预约/取消/顺延/借还全部被该行锁串行化（锁序 book -> user -> reservation）。
+        // 本事务 READ COMMITTED：之后的普通读都是语句级新快照，能看到并发事务已提交的结果；
+        // 预约表的读取一律不加锁（selectMaxQueueNo 为普通读），不产生跨书锁。
         bookMapper.lockByIdForUpdate(bookId);
         Book book = bookMapper.selectByIdForUpdate(bookId);
         if (book == null) {
@@ -166,7 +174,7 @@ public class ReservationServiceImpl implements ReservationService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public Reservation cancel(Long reservationId) {
         Reservation reservation = reservationMapper.selectById(reservationId);
         if (reservation == null) {
@@ -183,6 +191,8 @@ public class ReservationServiceImpl implements ReservationService {
         // 先锁图书行，再改预约状态：与借书/还书的 book -> reservation 锁序一致。
         // 否则取消/提升会先持有预约行、再去读库存，和并发借书形成 AB-BA 竞争，
         // 可能把库存已被借走的预约提升为“待取”。
+        // 本事务 READ COMMITTED：加锁之后的普通读（promoteNext 内的库存/读者/借阅计数）
+        // 都是语句级新快照，不会读到加锁前的旧状态。
         bookMapper.lockByIdForUpdate(reservation.getBookId());
         int readyRows = reservationMapper.update(null, new LambdaUpdateWrapper<Reservation>()
                 .eq(Reservation::getId, reservationId)
@@ -297,7 +307,7 @@ public class ReservationServiceImpl implements ReservationService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void fulfillOnBorrow(Long userId, Long bookId) {
         int rows = reservationMapper.update(null, new LambdaUpdateWrapper<Reservation>()
                 .eq(Reservation::getBookId, bookId)
@@ -310,7 +320,7 @@ public class ReservationServiceImpl implements ReservationService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void promoteAfterReturn(Long bookId) {
         promoteNext(bookId);
     }
@@ -334,7 +344,7 @@ public class ReservationServiceImpl implements ReservationService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public int cancelActiveByUser(Long userId) {
         List<Reservation> active = reservationMapper.selectList(new LambdaQueryWrapper<Reservation>()
                 .eq(Reservation::getUserId, userId)
@@ -377,7 +387,7 @@ public class ReservationServiceImpl implements ReservationService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public int expireOverdue() {
         // 互斥（2026-10-24 审计修复，参照 NotificationServiceImpl.scan 既有做法）：
         // 定时任务与手动 POST /reservations/expire 并发进入时，两个事务各自 selectList 出待回收集合
@@ -447,8 +457,9 @@ public class ReservationServiceImpl implements ReservationService {
         if (bookId == null) {
             return;
         }
-        // 必须在同一事务内锁图书行后再读库存：普通快照读可能看到并发借书扣减前的旧值，
+        // 必须在同一事务内锁图书行后再读库存：拿不到图书行锁时库存/预约状态都可能被并发改写，
         // 把已无副本的预约提升为“待取”。调用方若已持有该行锁，InnoDB 允许重入。
+        // 本事务 READ COMMITTED：拿到图书行锁之后执行的普通读都是语句级新快照，读到的是最新已提交值。
         bookMapper.lockByIdForUpdate(bookId);
         Book book = bookMapper.selectByIdForUpdate(bookId);
         if (book == null) {
@@ -462,9 +473,9 @@ public class ReservationServiceImpl implements ReservationService {
                 log.warn("promoteNext 达到循环上限，提前结束：bookId={}, stock={}", bookId, stock);
                 return;
             }
-            // 当前读（FOR UPDATE）而不是普通快照读：调用方可能在本事务锁定图书行之前
-            // 已建立 RR 快照（cancel/expireOverdue/returnBook 的首条普通 SELECT），
-            // 普通 selectCount/selectOne 会漏看其他事务已提交的 READY 提升，造成超发。
+            // 当前读（FOR UPDATE）保证拿到最新已提交的预约状态：即使调用方以其他隔离级别加入事务，
+            // 也不会漏看并发事务已提交的 READY 提升。本事务为 READ COMMITTED，该当前读只锁本书
+            // 实际匹配的记录（无间隙锁），不会锁到相邻书的索引记录/间隙。
             List<Reservation> active = reservationMapper.selectActiveByBookForUpdate(bookId);
             int readyCount = (int) active.stream()
                     .filter(r -> ReservationStatusConstant.READY.equals(r.getStatus()))
@@ -572,8 +583,10 @@ public class ReservationServiceImpl implements ReservationService {
 
     private void runPromotionInNewTransaction(Set<Long> bookIds) {
         try {
-            new TransactionTemplate(transactionManager).executeWithoutResult(status ->
-                    bookIds.forEach(this::promoteNext));
+            // 新事务同样使用 READ COMMITTED：promoteNext 的预约当前读只锁本书记录、不产生间隙锁。
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+            template.executeWithoutResult(status -> bookIds.forEach(this::promoteNext));
         } catch (Exception e) {
             // 顺延失败不回滚已提交的用户/预约操作；下一次还书、库存变化或定时任务会再次推进。
             log.warn("预约顺延失败，等待下一次触发：bookIds={}", bookIds, e);

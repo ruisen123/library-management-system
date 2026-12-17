@@ -32,6 +32,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -66,15 +67,16 @@ public class BorrowServiceImpl implements BorrowService {
     private final RuleProperties ruleProperties;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public BorrowRecord borrow(Long userId, Long bookId) {
         if (userId == null || bookId == null) {
             throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "读者与图书不能为空");
         }
-        // 1. 先锁图书行，再建立本事务的读视图：
-        //    之后对读者 / 借阅流水 / 预约的普通读都发生在加锁之后，能看到并发 reserve / borrow
-        //    已提交的结果；同书并发已被图书行锁串行化，因此无需在预约表、流水表上再加锁
-        //    （避免与"还书先锁流水再锁图书"形成 AB-BA 死锁）。
+        // 1. 先锁图书行：同书并发已被图书行锁串行化（锁序 book -> user -> reservation）。
+        //    本事务 READ COMMITTED：之后对读者 / 借阅流水 / 预约的普通读都是语句级新快照，
+        //    能看到并发 reserve / borrow 已提交的结果；范围 UPDATE 也只锁匹配行、不加间隙锁，
+        //    因此无需在预约表、流水表上再加锁（避免与"还书先锁流水再锁图书"形成 AB-BA 死锁，
+        //    也避免 REPEATABLE READ 下 reservation 范围 UPDATE 的间隙锁拦住相邻书的预约插入）。
         bookMapper.lockByIdForUpdate(bookId);
         Book book = bookMapper.selectByIdForUpdate(bookId);
         if (book == null) {
@@ -148,8 +150,11 @@ public class BorrowServiceImpl implements BorrowService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public ReturnResultVO returnBook(Long recordId) {
+        // READ COMMITTED：本方法开头是普通读（借阅记录），之后才更新图书行并调用 promoteAfterReturn；
+        // 语句级新快照保证 promoteNext 在拿到图书行锁后读到的库存/预约/读者状态是最新已提交值
+        // （REPEATABLE READ 下会沿用事务开头的旧快照）。
         BorrowRecord record = borrowRecordMapper.selectById(recordId);
         if (record == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "借阅记录不存在");
