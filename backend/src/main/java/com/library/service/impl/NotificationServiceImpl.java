@@ -35,6 +35,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -148,8 +149,12 @@ public class NotificationServiceImpl implements NotificationService {
         return rows;
     }
 
+    // 被 AFTER_COMMIT 事件监听器经代理调用时，旧事务已提交但连接资源仍绑定在线程上：
+    // 必须用 REQUIRES_NEW 开启独立新事务落库，避免依赖连接归还时 autoCommit 复位的隐式提交。
+    // scan() 内 generateReminders 通过同类自调用 this.create(...) 不经过代理，仍保持在
+    // transactionTemplate 的批事务内（行为不变）。
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRES_NEW)
     public boolean create(Long userId, Integer type, String title, String content,
                           String bizType, Long bizId, String dedupKey) {
         if (userId == null || type == null || StrUtil.isBlank(dedupKey)) {
