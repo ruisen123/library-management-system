@@ -242,9 +242,14 @@ public class BorrowServiceImpl implements BorrowService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public BorrowRecord renew(Long recordId) {
-        BorrowRecord record = borrowRecordMapper.selectById(recordId);
+        // 锁序 borrow_record -> book -> sys_user：
+        // 事务第一条语句即当前读锁定借阅流水行，再锁图书行、读者行；与 returnBook（先更新流水行再改图书/读者）
+        // 同序，与 borrow/reserve（book -> sys_user）不交叉，避免 AB-BA 死锁。READ COMMITTED 保证拿到锁后的
+        // 普通读（预约/欠费/读者状态）看到最新已提交值，并发 reserve 也会在图书行锁处被串行化，
+        // 不会出现“快照后新增的预约/欠费对续借不可见”。
+        BorrowRecord record = borrowRecordMapper.selectByIdForUpdate(recordId);
         if (record == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "借阅记录不存在");
         }
@@ -263,9 +268,14 @@ public class BorrowServiceImpl implements BorrowService {
         if (record.getRenewCount() != null && record.getRenewCount() >= 1) {
             throw new BusinessException("每册图书仅可续借一次");
         }
-        SysUser reader = sysUserMapper.selectById(record.getUserId());
+        // 锁图书行：与并发 reserve/borrow 的 book 行锁互斥（锁序 borrow_record -> book -> sys_user）
+        bookMapper.lockByIdForUpdate(record.getBookId());
+        SysUser reader = sysUserMapper.selectByIdForUpdate(record.getUserId());
         if (reader == null) {
             throw new BusinessException("读者不存在，无法续借");
+        }
+        if (reader.getStatus() != null && reader.getStatus() == 0) {
+            throw new BusinessException("读者账号已冻结，无法续借");
         }
         readerPolicyService.assertCardValid(reader, "续借");
         // 欠费联动（与 borrow() 同一口径）：未缴罚金超过读者额度上限时不允许续借，
