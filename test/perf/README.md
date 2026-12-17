@@ -5,7 +5,7 @@
 | 脚本 | 作用 |
 |---|---|
 | `seed_perf.py` | 压测造数：M/L 数据档批量写入专用库 `library_db_perf`（强制 `_perf` 护栏，不碰 `library_db` / `library_db_test`） |
-| `run_perf.py` | 统一压测 runner：默认只读接口持续并发负载（`light` / `medium` / `soak`），可选 `--writes` 混入「借书+还书」成对写负载（读:写 80:20）；输出 `summary.json` + `summary.md`（环境指纹、吞吐、错误率、p50/p95/p99、soak 分段漂移）；首屏测量见独立脚本 `firstscreen.js`（§4） |
+| `run_perf.py` | 统一压测 runner：默认只读接口持续并发负载（`light` / `medium` / `soak`），可选 `--writes` 混入「借书→续借→还书」三步写负载（读:写 80:20）；输出 `summary.json` + `summary.md`（环境指纹、吞吐、错误率、p50/p95/p99、soak 分段漂移）；首屏测量见独立脚本 `firstscreen.js`（§4） |
 | `firstscreen.js` | 首屏 FCP/LCP 测量（headless Chromium，冷/热缓存分开采样，输出 `summary.json` + `summary.md`；独立脚本，不经 `run_perf.py`） |
 | `bench_audit_rules.py` | 巡检 14 项检查（10 条规则）在万级数据（1 万图书 / 5 万借阅）下的逐条 SQL 耗时；口径为规则 SQL 逐条耗时之和，不是 `/audit/run` 端到端时延 |
 | `bench_api.py` | 单次接口响应与并发容量采样（登录 / 用户列表 / 统计聚合 / 排行 / 在借记录 / 图书关键词检索等） |
@@ -51,7 +51,7 @@ python test/perf/run_perf.py --profile light --env-desc "2C4G 本机" --data-pro
 python test/perf/run_perf.py --profile medium --concurrency 40 --duration 60s --data-profile M
 python test/perf/run_perf.py --profile soak --duration 30m --env-desc "2C2G (Docker 限额模拟)" --data-profile M
 python test/perf/run_perf.py --profile light --dry-run    # 只打印计划，不联网/不写文件
-python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混入借还写负载（读:写 80:20），仅限专用库
+python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混入借还续写负载（读:写 80:20），仅限专用库
 ```
 
 | 参数 | 默认 | 说明 |
@@ -65,13 +65,13 @@ python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混�
 | `--data-profile` | 未声明 | `S` / `M` / `L`，仅写入报告声明数据档；**不校验数据库实际行数** |
 | `--seed` | `20261217` | 随机种子（接口选择可复现） |
 | `--relogin-interval` | `60` | 周期重新登录间隔（秒） |
-| `--writes` | 关 | 启用写负载：读:写 = 80:20，「借书 → 还书」成对；需要 `seed_perf.py --profile M/L` 产物（perf 读者 + 可借的「性能测试」图书）；会写 `operation_log` / `borrow_record`，**仅用于专用库 `library_db_perf` / `*_perf`** |
+| `--writes` | 关 | 启用写负载：读:写 = 80:20，「借书 → 续借 → 还书」三步（借书成功才续借，无论续借成败都还书）；需要 `seed_perf.py --profile M/L` 产物（perf 读者 + 可借的「性能测试」图书）；会写 `operation_log` / `borrow_record`，**仅用于专用库 `library_db_perf` / `*_perf`** |
 | `--dry-run` | — | 只打印负载计划（URL/并发/时长/输出路径）后退出 0，不发请求、不写文件 |
 
 **负载与口径**
 
 - **只读（默认）**：5 个只读 GET 接口按权重随机选择——`/books?page=1&size=10`（30）、`/books?page=1&size=10&keyword=性能测试`（15）、`/borrow-records?page=1&size=10`（25）、`/stats/overview`（15）、`/stats/trend`（15）；账号 `librarian01` 用于图书/借阅记录，`admin` 用于统计（与 `bench_api.py` 的角色口径一致）。
-- **写负载（`--writes`，默认关）**：默认不调用任何业务写接口；加 `--writes` 后读:写 = 80:20（读接口权重等比缩放到 24/12/20/12/12 合计 80，另加一个写任务权重 20），写任务 = `POST /borrow`（librarian01）成功后立刻 `POST /return` 同一 `recordId`（读者在借数回到原值，`book.borrow_count` 累计 +1、`operation_log` 增长，**仅限专用库**）。读者：预检时从 `perf_reader_*` 中筛 `status=1 && borrowLimit>0 && borrowedCount<borrowLimit` 的账号，每 worker 固定 1 个（避免撞额度）；图书：`/books?...keyword=性能测试&onlyStock=true` 取 `stock>0` 候选池随机挑。预检还做一次真实「借→还」探针（不计入统计，会写 1 条已归还记录与 BORROW/RETURN 日志）。借书失败只记错误、不还书；还书失败重试 1 次，仍失败记错误类型 `write_compensation_failed`。
+- **写负载（`--writes`，默认关）**：默认不调用任何业务写接口；加 `--writes` 后读:写 = 80:20（读接口权重等比缩放到 24/12/20/12/12 合计 80，另加一个写任务权重 20），写任务 = `POST /borrow`（librarian01）成功后 `POST /renew {"recordId"}`，**无论续借成败都** `POST /return {"recordId"}` 同一记录（读者在借数回到原值，`book.borrow_count` 累计 +1、`operation_log` 增长，**仅限专用库**）。读者：预检时从 `perf_reader_*` 中筛 `status=1 && borrowLimit>0 && borrowedCount<borrowLimit` 的账号，每 worker 固定 1 个（避免撞额度）；图书：`/books?...keyword=性能测试&onlyStock=true` 取 `stock>0` 候选池随机挑。预检还做一次真实「借→续借→还」探针（不计入统计，会写 1 条已归还记录与 BORROW/RENEW/RETURN 日志；续借失败也还书后退出 2）。借书失败只记错误、不续借不还书；续借失败不重试、记 `POST /renew` 错误后继续还书；还书失败重试 1 次，仍失败记错误类型 `write_compensation_failed`。
 - **登录**：预检登录 `admin` / `librarian01`（口令 `123456`，与 `docs/04` 种子一致；改过口令需改脚本 `ACCOUNTS`）；负载中每 60s 重新登录刷新令牌。登录成功会由后端写一条 `LOGIN` 审计日志，属认证路径固有行为。
 - **预检**：先登录再逐个接口探活（预检请求不计入统计）；连不上/超时/返回非 JSON/登录失败都会快速给出明确中文错误并以退出码 2 结束，不无限重试。
 - **成功判定**：HTTP 2xx 且响应 JSON `code == 200`；HTTP 非 2xx（`http_error`）、超时（`timeout`）、连接错误（`conn_error`）、非 JSON（`bad_json`）、`code != 200`（`biz_code`）、其他（`other_error`）均计为错误并分类，同时记录 HTTP 状态与业务码分布。
@@ -82,7 +82,7 @@ python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混�
 **输出**
 
 - `summary.json`：结构化结果（`env` / `params` / `result`，含 `by_endpoint`、`segments`、`drift`、`error_types`、`http_status`、`biz_codes`、`login` 等）。
-- 写模式：`params.writes_enabled=true`、`params.write_ratio` / `write_mode` 等字段；`by_endpoint` 与 `params.endpoints` 含 `POST /borrow`、`POST /return`（`weight=10` 仅为展示拆分，成对任务合计 20）；`summary.md` 的「写操作」一行文案会相应变化。
+- 写模式：`params.writes_enabled=true`、`params.write_ratio` / `write_mode` / `write_steps` 等字段；`by_endpoint` 与 `params.endpoints` 含 `POST /borrow`、`POST /renew`、`POST /return`（展示权重 7/6/7，仅用于报告，三步任务合计权重 20）；`summary.md` 的「写操作」一行文案会相应变化。
 - `summary.md`：人读摘要（结果摘要 / 按接口细分 / 错误分类 / 分段统计与漂移 / 环境指纹 / 参数与口径）。
 - 终端打印关键指标与两个报告路径；输出目录自动写入 `.gitignore`（内容 `*`），避免报告被误提交（`test/artifacts/` 为运行时产物）。
 - 预检与周期性登录不计入负载统计；`--dry-run` 不创建目录、不联网、不访问数据库。
@@ -94,7 +94,7 @@ python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混�
 - 不采集服务端 CPU / 内存 / JVM 堆 / MySQL 连接数，请配合 `docker stats`、JVM 与 MySQL 监控外部观测。
 - 不校验数据库实际行数：数据档由 `--data-profile` 声明，行数请用 `seed_perf.py` 输出或 SQL 自查。
 - `run_perf.py` 不含首屏测量：首屏 FCP/LCP 由独立脚本 `test/perf/firstscreen.js` 测量（见 §4；`--profile firstscreen` 仍退出码 2 并提示）；首屏口径见 `docs/22` §3/§4。
-- 写负载只覆盖「借书+还书」成对操作（尚未覆盖续借/预约/罚金）；`--writes` 会真实写库，仅对 `library_db_perf` 等专用库使用。
+- 写负载覆盖「借书→续借→还书」三步（尚未覆盖预约/罚金）；`--writes` 会真实写库，仅对 `library_db_perf` 等专用库使用。
 - Docker 限额模拟在外部做（compose 的 `cpus`/`mem_limit` 或 `docker update`），并用 `--env-desc` 标注「模拟档」。
 
 ## 3. 原有脚本（`bench_audit_rules.py` / `bench_api.py` / `verify_audit_rules.py`）
