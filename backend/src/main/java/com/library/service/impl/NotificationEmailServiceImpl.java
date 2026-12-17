@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 通知邮件投递实现
@@ -45,6 +46,9 @@ public class NotificationEmailServiceImpl implements NotificationEmailService {
     private final NotificationProperties properties;
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
 
+    /** 邮件派发互斥：定时任务与手动 scan 可能并发调用 dispatch()，同一时刻只允许一路认领/发送 */
+    private final AtomicBoolean dispatching = new AtomicBoolean(false);
+
     @Override
     public EmailDispatchVO dispatch() {
         EmailDispatchVO result = new EmailDispatchVO();
@@ -52,48 +56,62 @@ public class NotificationEmailServiceImpl implements NotificationEmailService {
         if (!cfg.isEnabled()) {
             return result;
         }
-        recoverStaleSending();
-
-        List<Notification> pending = notificationMapper.selectList(new LambdaQueryWrapper<Notification>()
-                .in(Notification::getEmailStatus, NotificationConstant.EMAIL_PENDING, NotificationConstant.EMAIL_RETRY)
-                .and(w -> w.isNull(Notification::getNextAttemptTime)
-                        .or().le(Notification::getNextAttemptTime, LocalDateTime.now()))
-                .lt(Notification::getEmailAttempts, cfg.getMaxAttempts())
-                .orderByAsc(Notification::getId)
-                .last("LIMIT " + Math.max(cfg.getBatchSize(), 1)));
-
-        for (Notification n : pending) {
-            // 认领：只有把状态从 0/2 抢到 5 的那一次才真正发送
-            int claimed = notificationMapper.update(null, new LambdaUpdateWrapper<Notification>()
-                    .eq(Notification::getId, n.getId())
-                    .in(Notification::getEmailStatus,
-                            NotificationConstant.EMAIL_PENDING, NotificationConstant.EMAIL_RETRY)
-                    .set(Notification::getEmailStatus, NotificationConstant.EMAIL_SENDING));
-            if (claimed == 0) {
-                continue;
-            }
-            sendOne(n, cfg, result);
+        // 定时任务与手动 scan 都会进入 dispatch()：互斥保证同一时刻只有一路派发，避免重复投递
+        if (!dispatching.compareAndSet(false, true)) {
+            return result;
         }
-        return result;
+        try {
+            recoverStaleSending();
+            LocalDateTime now = LocalDateTime.now();
+            List<Notification> pending = notificationMapper.selectList(new LambdaQueryWrapper<Notification>()
+                    .in(Notification::getEmailStatus, NotificationConstant.EMAIL_PENDING, NotificationConstant.EMAIL_RETRY)
+                    .and(w -> w.isNull(Notification::getNextAttemptTime)
+                            .or().le(Notification::getNextAttemptTime, now))
+                    .lt(Notification::getEmailAttempts, cfg.getMaxAttempts())
+                    .orderByAsc(Notification::getId)
+                    .last("LIMIT " + Math.max(cfg.getBatchSize(), 1)));
+
+            for (Notification n : pending) {
+                int baseAttempts = n.getEmailAttempts() == null ? 0 : n.getEmailAttempts();
+                // 认领：只有把状态从 0/2 抢到 5 的那一次才真正发送；
+                // 同时校验 attempts 与退避时间，避免把别的派发者刚写回的 RETRY/新次数再次抢发
+                int claimed = notificationMapper.update(null, new LambdaUpdateWrapper<Notification>()
+                        .eq(Notification::getId, n.getId())
+                        .in(Notification::getEmailStatus,
+                                NotificationConstant.EMAIL_PENDING, NotificationConstant.EMAIL_RETRY)
+                        .eq(Notification::getEmailAttempts, baseAttempts)
+                        .lt(Notification::getEmailAttempts, cfg.getMaxAttempts())
+                        .and(w -> w.isNull(Notification::getNextAttemptTime)
+                                .or().le(Notification::getNextAttemptTime, now))
+                        .set(Notification::getEmailStatus, NotificationConstant.EMAIL_SENDING));
+                if (claimed == 0) {
+                    continue;
+                }
+                sendOne(n, cfg, result, baseAttempts);
+            }
+            return result;
+        } finally {
+            dispatching.set(false);
+        }
     }
 
-    private void sendOne(Notification n, NotificationProperties.Email cfg, EmailDispatchVO result) {
+    private void sendOne(Notification n, NotificationProperties.Email cfg, EmailDispatchVO result, int baseAttempts) {
         SysUser user = sysUserMapper.selectById(n.getUserId());
         if (user == null || StrUtil.isBlank(user.getEmail())
                 || Integer.valueOf(0).equals(user.getEmailNotify())) {
-            markSkipped(n.getId());
+            markSkipped(n.getId(), baseAttempts);
             result.setSkipped(result.getSkipped() + 1);
             return;
         }
         if (cfg.isSkipIfRead() && NotificationConstant.READ_YES.equals(n.getReadFlag())) {
             // 用户已在站内读过，不再重复发邮件
-            markSkipped(n.getId());
+            markSkipped(n.getId(), baseAttempts);
             result.setSkipped(result.getSkipped() + 1);
             return;
         }
         JavaMailSender sender = mailSenderProvider.getIfAvailable();
         if (sender == null) {
-            markFailure(n, "邮件服务未配置（缺少 JavaMailSender）");
+            markFailure(n, "邮件服务未配置（缺少 JavaMailSender）", baseAttempts);
             result.setFailed(result.getFailed() + 1);
             return;
         }
@@ -105,39 +123,55 @@ public class NotificationEmailServiceImpl implements NotificationEmailService {
             helper.setSubject("[LibMS] " + StrUtil.blankToDefault(n.getTitle(), "系统通知"));
             helper.setText(StrUtil.blankToDefault(n.getContent(), ""), false);
             sender.send(message);
-            notificationMapper.update(null, new LambdaUpdateWrapper<Notification>()
+            // 回写同时校验 SENDING 与 baseAttempts：若记录在发送期间已被回收并被另一路重新认领，
+            // 本次旧线程的回写影响 0 行，只告警不覆盖新认领者的活跃记录，也不计入 sent。
+            int rows = notificationMapper.update(null, new LambdaUpdateWrapper<Notification>()
                     .eq(Notification::getId, n.getId())
+                    .eq(Notification::getEmailStatus, NotificationConstant.EMAIL_SENDING)
+                    .eq(Notification::getEmailAttempts, baseAttempts)
                     .set(Notification::getEmailStatus, NotificationConstant.EMAIL_SENT)
                     .set(Notification::getEmailSentTime, LocalDateTime.now())
                     .set(Notification::getEmailError, null));
-            result.setSent(result.getSent() + 1);
+            if (rows > 0) {
+                result.setSent(result.getSent() + 1);
+            } else {
+                log.warn("通知邮件发送成功但回写未命中（记录可能已被回收并重新认领）：id={}", n.getId());
+            }
         } catch (Exception e) {
             log.warn("通知邮件发送失败 id={} err={}", n.getId(), e.getMessage());
-            markFailure(n, e.getMessage());
+            markFailure(n, e.getMessage(), baseAttempts);
             result.setFailed(result.getFailed() + 1);
         }
     }
 
-    private void markSkipped(Long id) {
-        notificationMapper.update(null, new LambdaUpdateWrapper<Notification>()
+    private void markSkipped(Long id, int baseAttempts) {
+        int rows = notificationMapper.update(null, new LambdaUpdateWrapper<Notification>()
                 .eq(Notification::getId, id)
                 .eq(Notification::getEmailStatus, NotificationConstant.EMAIL_SENDING)
+                .eq(Notification::getEmailAttempts, baseAttempts)
                 .set(Notification::getEmailStatus, NotificationConstant.EMAIL_SKIPPED));
+        if (rows == 0) {
+            log.warn("通知邮件跳过回写未命中（记录可能已被回收并重新认领）：id={}", id);
+        }
     }
 
-    private void markFailure(Notification n, String error) {
-        int attempts = (n.getEmailAttempts() == null ? 0 : n.getEmailAttempts()) + 1;
+    private void markFailure(Notification n, String error, int baseAttempts) {
+        int attempts = baseAttempts + 1;
         int max = Math.max(properties.getEmail().getMaxAttempts(), 1);
         int slot = Math.min(attempts, BACKOFF_MINUTES.length) - 1;
-        notificationMapper.update(null, new LambdaUpdateWrapper<Notification>()
+        int rows = notificationMapper.update(null, new LambdaUpdateWrapper<Notification>()
                 .eq(Notification::getId, n.getId())
                 .eq(Notification::getEmailStatus, NotificationConstant.EMAIL_SENDING)
+                .eq(Notification::getEmailAttempts, baseAttempts)
                 .set(Notification::getEmailAttempts, attempts)
                 .set(Notification::getEmailStatus,
                         attempts >= max ? NotificationConstant.EMAIL_FAILED : NotificationConstant.EMAIL_RETRY)
                 .set(Notification::getNextAttemptTime,
                         attempts >= max ? null : LocalDateTime.now().plusMinutes(BACKOFF_MINUTES[Math.max(slot, 0)]))
                 .set(Notification::getEmailError, StrUtil.maxLength(StrUtil.blankToDefault(error, "未知错误"), 500)));
+        if (rows == 0) {
+            log.warn("通知邮件失败回写未命中（记录可能已被回收并重新认领）：id={}", n.getId());
+        }
     }
 
     private void recoverStaleSending() {

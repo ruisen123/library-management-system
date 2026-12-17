@@ -41,11 +41,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
@@ -346,9 +348,13 @@ public class ReservationServiceImpl implements ReservationService {
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public int cancelActiveByUser(Long userId) {
+        // 按 (book_id, id) 升序取行并逐行加锁：与 expireOverdue 的 bookId/id 顺序一致，
+        // 避免同一用户跨多本书的有效预约与过期回收按不同预约行顺序加锁形成 AB-BA。
         List<Reservation> active = reservationMapper.selectList(new LambdaQueryWrapper<Reservation>()
                 .eq(Reservation::getUserId, userId)
-                .in(Reservation::getStatus, ReservationStatusConstant.WAITING, ReservationStatusConstant.READY));
+                .in(Reservation::getStatus, ReservationStatusConstant.WAITING, ReservationStatusConstant.READY)
+                .orderByAsc(Reservation::getBookId)
+                .orderByAsc(Reservation::getId));
         if (active.isEmpty()) {
             return 0;
         }
@@ -401,12 +407,16 @@ public class ReservationServiceImpl implements ReservationService {
             List<Reservation> expired = reservationMapper.selectList(new LambdaQueryWrapper<Reservation>()
                     .eq(Reservation::getStatus, ReservationStatusConstant.READY)
                     .lt(Reservation::getExpireTime, now)
+                    .orderByAsc(Reservation::getBookId)
                     .orderByAsc(Reservation::getId));
             if (expired.isEmpty()) {
                 return 0;
             }
-            // 先按 book_id 排序锁住所有涉及的图书行，再逐条改预约；
-            // 锁序固定为 book -> reservation，避免与借书/取消互相等待。
+            // 锁序：book(bookId 升序) -> reservation(bookId 升序, id 升序)。
+            // 先按 book_id 升序锁定所有涉及的图书行（book -> reservation 锁序不能变），
+            // 再按 bookId 升序逐书回收：该书有实际更新时立即顺延，而不是全部改完再统一 promote；
+            // 与 cancelActiveByUser 的 (book_id, id) 顺序一致，消除跨书逆序加锁的 AB-BA 风险。
+            // 已持书行锁期间同一本书的 READY/WAITING 状态稳定，逐书条件更新与顺延不会互相干扰。
             Set<Long> bookIds = new TreeSet<>();
             for (Reservation r : expired) {
                 if (r.getBookId() != null) {
@@ -416,23 +426,30 @@ public class ReservationServiceImpl implements ReservationService {
             for (Long bookId : bookIds) {
                 bookMapper.lockByIdForUpdate(bookId);
             }
-            int count = 0;
-            Set<Long> affectedBooks = new HashSet<>();
+            Map<Long, List<Reservation>> byBook = new TreeMap<>();
             for (Reservation r : expired) {
-                int rows = reservationMapper.update(null, new LambdaUpdateWrapper<Reservation>()
-                        .eq(Reservation::getId, r.getId())
-                        .eq(Reservation::getStatus, ReservationStatusConstant.READY)
-                        .lt(Reservation::getExpireTime, now)
-                        .set(Reservation::getStatus, ReservationStatusConstant.EXPIRED));
-                if (rows > 0) {
-                    count++;
-                    if (r.getBookId() != null) {
-                        affectedBooks.add(r.getBookId());
-                    }
+                if (r.getBookId() != null) {
+                    byBook.computeIfAbsent(r.getBookId(), k -> new ArrayList<>()).add(r);
                 }
             }
-            for (Long bookId : new TreeSet<>(affectedBooks)) {
-                promoteNext(bookId);
+            int count = 0;
+            for (Map.Entry<Long, List<Reservation>> entry : byBook.entrySet()) {
+                Long bookId = entry.getKey();
+                boolean changed = false;
+                for (Reservation r : entry.getValue()) {
+                    int rows = reservationMapper.update(null, new LambdaUpdateWrapper<Reservation>()
+                            .eq(Reservation::getId, r.getId())
+                            .eq(Reservation::getStatus, ReservationStatusConstant.READY)
+                            .lt(Reservation::getExpireTime, now)
+                            .set(Reservation::getStatus, ReservationStatusConstant.EXPIRED));
+                    if (rows > 0) {
+                        count++;
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    promoteNext(bookId);
+                }
             }
             return count;
         } finally {
