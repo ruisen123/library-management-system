@@ -5,7 +5,7 @@
 | 脚本 | 作用 |
 |---|---|
 | `seed_perf.py` | 压测造数：M/L 数据档批量写入专用库 `library_db_perf`（强制 `_perf` 护栏，不碰 `library_db` / `library_db_test`） |
-| `run_perf.py` | 统一压测 runner：默认只读接口持续并发负载（`light` / `medium` / `soak`），可选 `--writes` 混入两种写子任务——「借书→续借→还书」（权重 12）与「预约→取消」（权重 8），读:写 80:20；输出 `summary.json` + `summary.md`（环境指纹、吞吐、错误率、p50/p95/p99、soak 分段漂移）；首屏测量见独立脚本 `firstscreen.js`（§4） |
+| `run_perf.py` | 统一压测 runner：默认只读接口持续并发负载（`light` / `medium` / `soak`），可选 `--writes` 混入两种写子任务——「借书→续借→还书」（权重 12）与「预约→取消」（权重 8），或 `--writes-fines`（与 `--writes` 互斥）混入罚金/赔偿写子任务——「借书→赔偿登记→罚金缴款→补回库存」（权重 20），读:写均为 80:20；输出 `summary.json` + `summary.md`（环境指纹、吞吐、错误率、p50/p95/p99、soak 分段漂移）；首屏测量见独立脚本 `firstscreen.js`（§4） |
 | `firstscreen.js` | 首屏 FCP/LCP 测量（headless Chromium，冷/热缓存分开采样，输出 `summary.json` + `summary.md`；独立脚本，不经 `run_perf.py`） |
 | `bench_audit_rules.py` | 巡检 14 项检查（10 条规则）在万级数据（1 万图书 / 5 万借阅）下的逐条 SQL 耗时；口径为规则 SQL 逐条耗时之和，不是 `/audit/run` 端到端时延 |
 | `bench_api.py` | 单次接口响应与并发容量采样（登录 / 用户列表 / 统计聚合 / 排行 / 在借记录 / 图书关键词检索等） |
@@ -52,6 +52,7 @@ python test/perf/run_perf.py --profile medium --concurrency 40 --duration 60s --
 python test/perf/run_perf.py --profile soak --duration 30m --env-desc "2C2G (Docker 限额模拟)" --data-profile M
 python test/perf/run_perf.py --profile light --dry-run    # 只打印计划，不联网/不写文件
 python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混入借还续写负载（读:写 80:20），仅限专用库
+python test/perf/run_perf.py --profile medium --writes-fines --data-profile M   # 混入罚金/赔偿写负载（读:写 80:20，与 --writes 互斥），仅限专用库
 ```
 
 | 参数 | 默认 | 说明 |
@@ -65,7 +66,8 @@ python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混�
 | `--data-profile` | 未声明 | `S` / `M` / `L`，仅写入报告声明数据档；**不校验数据库实际行数** |
 | `--seed` | `20261217` | 随机种子（接口选择可复现） |
 | `--relogin-interval` | `60` | 周期重新登录间隔（秒） |
-| `--writes` | 关 | 启用写负载：读:写 = 80:20，两种写子任务——「借书→续借→还书」（权重 12，librarian01；借书成功才续借，无论续借成败都还书）与「预约→取消」（权重 8，`perf_reader_*` 读者本人 token；预约成功才取消）；需要 `seed_perf.py --profile M/L` 产物（perf 读者 + 可借的「性能测试」图书）；会写 `operation_log` / `borrow_record` / `reservation` / `notification`，**仅用于专用库 `library_db_perf` / `*_perf`** |
+| `--writes` | 关 | 启用写负载：读:写 = 80:20，两种写子任务——「借书→续借→还书」（权重 12，librarian01；借书成功才续借，无论续借成败都还书）与「预约→取消」（权重 8，`perf_reader_*` 读者本人 token；预约成功才取消）；需要 `seed_perf.py --profile M/L` 产物（perf 读者 + 可借的「性能测试」图书）；会写 `operation_log` / `borrow_record` / `reservation` / `notification`，**仅用于专用库 `library_db_perf` / `*_perf`**；与 `--writes-fines` 互斥（同时出现打印中文错误并以退出码 2 结束） |
+| `--writes-fines` | 关 | 启用罚金/赔偿写负载（与 `--writes` 互斥）：读:写 = 80:20，写子任务 C「借书→赔偿登记→罚金缴款→补回库存」权重 20（全部请求用 librarian01；每轮先结算该读者残留未缴罚金，再 `POST /borrow` → `POST /fines/compensate`（1.00 元、type=2 破损赔偿）→ `GET /fines` 定位 borrowId 匹配的罚金 id → `PUT /fines/{id}/pay` → `GET /books/{id}` 取详情 → `PUT /books/{id}` 使 `totalStock` 与 `stock` 同 +1 补回库存；失败重试与补偿语义见下）；需要 `seed_perf.py --profile M/L` 产物（perf 读者 + 可借的「性能测试」图书；借书池 page=1、预约池 page=2、赔偿池 page=3 三池互不相交）；会写 `operation_log` / `borrow_record` / `fine_record` / `notification`，**仅用于专用库 `library_db_perf` / `*_perf`** |
 | `--dry-run` | — | 只打印负载计划（URL/并发/时长/输出路径）后退出 0，不发请求、不写文件 |
 
 **负载与口径**
@@ -75,6 +77,14 @@ python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混�
   - **借→续借→还（权重 12，librarian01）**：`POST /borrow` 成功后 `POST /renew {"recordId"}`，**无论续借成败都** `POST /return {"recordId"}` 同一记录（读者在借数回到原值，`book.borrow_count` 累计 +1、`operation_log` 增长）。
   - **预约→取消（权重 8，`perf_reader_*` 读者本人 token）**：`POST /reservations {"bookId"}` 成功后 `DELETE /reservations/{id}` 同一预约（`reservation` 新增一条已取消记录、`operation_log` 的 RESERVE/RESERVE_CANCEL 与站内通知增长）。每 worker 固定 1 本预约专用图书取 `/books?page=2&size=200&keyword=性能测试&onlyStock=true`（默认按 id 倒序，与借书池 page=1 不相交，运行时还会校验两池交集为空）；预约失败（业务码/HTTP/超时）不取消不重试；预约 code=200 缺 `data.id` 记 `write_bad_response`；取消失败重试 1 次补偿，仍失败记 `write_compensation_failed`（两次失败均计入 `DELETE /reservations/{id}`）。
   - **预检**：筛 `status=1 && borrowLimit>0 && borrowedCount<borrowLimit` 的 `perf_reader_*`，每 worker 固定 1 个（避免撞额度），并逐个登录读者本人账号；做 1 次真实「借→续借→还」探针与 1 次真实「预约→取消」探针（不计入统计，会写库；失败退出 2）。借书失败只记错误、不续借不还书；续借失败不重试、记 `POST /renew` 错误后继续还书；还书失败重试 1 次，仍失败记 `write_compensation_failed`。**仅限专用库**。
+- **罚金/赔偿写负载（`--writes-fines`，默认关，与 `--writes` 互斥）**：读:写 = 80:20（读接口权重同样缩放到 24/12/20/12/12 合计 80，写负载只含子任务 C 权重 20，不跑借还续/预约取消）。每 worker 固定 1 个可借 `perf_reader_*` 读者（librarian01 代办，不登录读者令牌）并独占 1 本赔偿专用图书（`/books?page=3&size=200&keyword=性能测试&onlyStock=true` 前 `concurrency` 本；借书池 page=1、预约池 page=2、赔偿池 page=3 三池互不相交，预检校验任意两池交集为空）。每轮：
+  1. **先结算该读者名下未缴罚金**：`GET /fines?page=1&size=50&status=1&userId={id}` 的 `data.records` 按 id 升序逐条 `PUT /fines/{id}/pay`；单条首次失败按原错误类型记一次并重试 1 次（重新取令牌），仍失败记 `write_compensation_failed` 并结束本轮（不再借书）；全部缴清（或列表为空）后才继续（默认 `max_unpaid=0` 有未缴即禁借）。
+  2. `POST /borrow {"userId","bookId"}`：成功且 `data.id` 为整数才继续；失败或 code=200 缺 `data.id`（`write_bad_response`）结束本轮。
+  3. `POST /fines/compensate {"recordId","amount": 1.00, "type": 2, "remark": "性能测试赔偿"}`：失败时以 `POST /return {"recordId"}` 退回仍在借的记录（恢复库存与在借数），还书首次失败重试 1 次，仍失败记 `write_compensation_failed`（记在触发补偿的端点 `POST /fines/compensate` 下）并结束本轮。
+  4. `GET /fines?page=1&size=50&status=1&userId={id}` 找 `borrowId == recordId` 的记录、取 id 最大者为罚金 id；GET 失败（按原错误类型）或找不到匹配（`write_bad_response`，detail 带 recordId）则结束本轮，未缴罚金留待下一轮步骤 1 结算。
+  5. `PUT /fines/{id}/pay`（无 body）：首次失败按原错误类型记一次并重试 1 次（重新取令牌），仍失败记 `write_compensation_failed`；**无论缴款成败都继续**步骤 6。
+  6. `GET /books/{id}` 取最新详情 → `PUT /books/{id}`（Body 为 BookDTO 的 12 个字段，`totalStock` 与 `stock` 同 +1、其余原样回填）：`BookServiceImpl.update` 校验 `totalStock - stock == 在借+已赔偿数`，本子任务每轮借出（stock−1）→ 赔偿（库存不回补、已赔偿 +1）→ `totalStock` 与 `stock` 同 +1，差值同步 +1、账目守恒，`stock` 回到借前值可无限循环。PUT 首次失败重新 `GET /books/{id}` 取最新详情后再 PUT 重试 1 次，仍失败记 `write_compensation_failed`；GET 失败时记辅助 GET 失败并对 `PUT /books/{id}` 记 `write_compensation_failed`（无法补库存）并结束本轮。
+  - **预检**：5 个只读接口探活通过后，解析可借 perf 读者与赔偿书池（page=3，不足 `concurrency` 本退出 2），校验 page=1 / page=2 / page=3 三池互不相交，并做 1 次真实 C 周期探针（worker0 读者 + 赔偿池第 1 本，走与负载相同的函数、不计入统计；真实写库 1 轮：1 条 COMPENSATED 借阅、1 条已缴罚金（type=2）、1 条 FINE_UNPAID 站内通知、BORROW/COMPENSATE/PAY/BOOK_UPDATE 操作日志，`book.totalStock` +1、`stock` 回借前值）；失败退出 2 并提示可能残留的记录与建议重建 perf 库。**仅限专用库**。
 - **登录**：预检登录 `admin` / `librarian01`（口令 `123456`，与 `docs/04` 种子一致；改过口令需改脚本 `ACCOUNTS`）；负载中每 60s 重新登录刷新令牌。登录成功会由后端写一条 `LOGIN` 审计日志，属认证路径固有行为。
 - **预检**：先登录再逐个接口探活（预检请求不计入统计）；连不上/超时/返回非 JSON/登录失败都会快速给出明确中文错误并以退出码 2 结束，不无限重试。
 - **成功判定**：HTTP 2xx 且响应 JSON `code == 200`；HTTP 非 2xx（`http_error`）、超时（`timeout`）、连接错误（`conn_error`）、非 JSON（`bad_json`）、`code != 200`（`biz_code`）、其他（`other_error`）均计为错误并分类，同时记录 HTTP 状态与业务码分布。
@@ -86,6 +96,7 @@ python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混�
 
 - `summary.json`：结构化结果（`env` / `params` / `result`，含 `by_endpoint`、`segments`、`drift`、`error_types`、`http_status`、`biz_codes`、`login` 等）。
 - 写模式：`params.writes_enabled=true`、`params.write_ratio` / `write_mode` / `write_steps` / `write_borrow_cycle_weight`(12) / `write_reserve_cycle_weight`(8) / `write_reserve_account` 等字段；`by_endpoint` 与 `params.endpoints` 含 5 个写端点：`POST /borrow`、`POST /renew`、`POST /return`、`POST /reservations`、`DELETE /reservations/{id}`（展示权重各 4，合计 20，仅用于报告）；`summary.md` 的「写操作」一行文案会相应变化。
+- 罚金/赔偿写模式：`params` 额外含 `writes_fines_enabled=true`、`write_fines_cycle_weight`(20)、`write_ratio` / `write_mode` / `write_steps`（`POST /borrow`、`POST /fines/compensate`、`PUT /fines/{id}/pay`、`PUT /books/{id}`）/ `write_fines_account`(`librarian01`) / `write_fines_reader_count` / `write_fines_book_pool_size` / `write_fines_fine_amount`(1.0) / `write_fines_fine_type`(2) / `write_fines_preflight_probe`(true) / `write_fines_book_page`(3)；`by_endpoint` 与 `params.endpoints` 含 5 个读接口、4 个写端点（展示权重各 5 合计 20）与 2 个辅助只读端点 `GET /fines?page=1&size=50&status=1&userId={id}`、`GET /books/{id}`（展示权重 0，仅按端点计入成功/失败/延迟，不参与任务选择）；`summary.md` 的「写操作」一行文案会相应变化（副作用：每轮新增 COMPENSATED 借阅 1 条、已缴罚金 1 条（type=2）、FINE_UNPAID 通知 1 条、操作日志若干，`book.totalStock` 每轮 +1、`stock` 回原值，读者 `borrowed_count` 净 0）。
 - `summary.md`：人读摘要（结果摘要 / 按接口细分 / 错误分类 / 分段统计与漂移 / 环境指纹 / 参数与口径）。
 - 终端打印关键指标与两个报告路径；输出目录自动写入 `.gitignore`（内容 `*`），避免报告被误提交（`test/artifacts/` 为运行时产物）。
 - 预检与周期性登录不计入负载统计；`--dry-run` 不创建目录、不联网、不访问数据库。
@@ -97,7 +108,7 @@ python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混�
 - 不采集服务端 CPU / 内存 / JVM 堆 / MySQL 连接数，请配合 `docker stats`、JVM 与 MySQL 监控外部观测。
 - 不校验数据库实际行数：数据档由 `--data-profile` 声明，行数请用 `seed_perf.py` 输出或 SQL 自查。
 - `run_perf.py` 不含首屏测量：首屏 FCP/LCP 由独立脚本 `test/perf/firstscreen.js` 测量（见 §4；`--profile firstscreen` 仍退出码 2 并提示）；首屏口径见 `docs/22` §3/§4。
-- 写负载覆盖「借书→续借→还书」与「预约→取消」两种子任务（尚未覆盖罚金/赔偿）；`--writes` 会真实写库，仅对 `library_db_perf` 等专用库使用。
+- 写负载覆盖「借书→续借→还书」与「预约→取消」（`--writes`）以及「借书→赔偿登记→罚金缴款→补回库存」（`--writes-fines`；与 `--writes` 互斥，需覆盖两类时分别运行两次）；`--writes` / `--writes-fines` 会真实写库，仅对 `library_db_perf` 等专用库使用。
 - Docker 限额模拟在外部做（compose 的 `cpus`/`mem_limit` 或 `docker update`），并用 `--env-desc` 标注「模拟档」。
 
 ## 3. 原有脚本（`bench_audit_rules.py` / `bench_api.py` / `verify_audit_rules.py`）
