@@ -124,8 +124,14 @@ public class BookServiceImpl implements BookService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void add(BookDTO dto) {
+        // 锁序：category -> publisher -> 插入 book（新增无既有 book 行）。
+        // 先锁父行，使分类/出版社删除（先锁自己的父行）与本校验/插入串行化；
+        // READ COMMITTED 下 checkRef 普通读能看到父行最新已提交的 deleted 状态，
+        // 避免引用刚被逻辑删除的分类/出版社。
+        categoryMapper.lockByIdForUpdate(dto.getCategoryId());
+        publisherMapper.lockByIdForUpdate(dto.getPublisherId());
         // ISBN 唯一性校验（@TableLogic 自动排除已删数据）
         Long isbnCount = bookMapper.selectCount(
                 new LambdaQueryWrapper<Book>().eq(Book::getIsbn, dto.getIsbn()));
@@ -155,6 +161,11 @@ public class BookServiceImpl implements BookService {
         if (exist == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "图书不存在");
         }
+        // 锁序：book（已先锁）-> category -> publisher；与 add 的 category -> publisher -> insert
+        // 及分类/出版社删除的“只锁父行”均不成环。RC 下 checkRef 普通读看到父行最新已提交状态，
+        // 避免把图书改到刚被逻辑删除的分类/出版社。
+        categoryMapper.lockByIdForUpdate(dto.getCategoryId());
+        publisherMapper.lockByIdForUpdate(dto.getPublisherId());
         Long isbnCount = bookMapper.selectCount(
                 new LambdaQueryWrapper<Book>()
                         .eq(Book::getIsbn, dto.getIsbn())
@@ -273,12 +284,18 @@ public class BookServiceImpl implements BookService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public BookImportResultVO importBooks(List<BookImportRow> rows) {
         BookImportResultVO result = new BookImportResultVO();
         if (rows == null || rows.isEmpty()) {
             return result;
         }
+        // 锁序：category（全表行，按 id 升序）-> publisher（全表行，按 id 升序）-> 预加载 map/逐行插入。
+        // 导入事务期间禁止并发删除分类/出版社（删除需先锁同一父行）；READ COMMITTED 保证持锁后的
+        // 预加载 map 读到最新已提交数据（已删分类/出版社不会出现在 map 中）。
+        // 分类/出版社表很小，单批导入 ≤5000 行，锁全表行可接受。
+        categoryMapper.lockAllForUpdate();
+        publisherMapper.lockAllForUpdate();
         Map<String, Long> categoryMap = categoryMapper.selectList(null).stream()
                 .collect(Collectors.toMap(c -> c.getName().trim(), Category::getId, (a, b) -> a));
         Map<String, Long> publisherMap = publisherMapper.selectList(null).stream()

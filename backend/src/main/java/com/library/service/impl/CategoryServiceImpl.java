@@ -13,6 +13,7 @@ import com.library.service.CategoryService;
 import com.library.service.OperationLogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -99,8 +100,13 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void delete(Long id) {
+        // 先锁分类物理行：图书新增/编辑/导入必须先取得同一父行锁，从而与删除串行化。
+        // 锁序：只先锁自己的父行（不锁 book 行），与 book -> category -> publisher 的路径不成环。
+        // READ COMMITTED：持锁后普通读（selectById / bookCount）看到对方已提交的删除/新增结果，
+        // 避免旧快照漏判“并发新增的图书”而把分类置为已删。
+        categoryMapper.lockByIdForUpdate(id);
         Category exist = categoryMapper.selectById(id);
         if (exist == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "分类不存在");
