@@ -37,6 +37,14 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
     SysUser selectByIdForUpdate(@Param("id") Long id);
 
     /**
+     * 锁定全部管理员行（按 id 升序，避免多管理员并发操作互相踩踏）。
+     * 管理员降级/删除/冻结等写操作作为事务第一条数据库语句调用，统一串行化并保证
+     * 最后可用管理员护栏在并发下仍然安全。
+     */
+    @Select("SELECT id FROM sys_user WHERE role = 'ADMIN' AND deleted = 0 ORDER BY id FOR UPDATE")
+    List<Long> lockAdminsForUpdate();
+
+    /**
      * 按姓名/证号关键词查用户 id（自定义 SQL 不附加 @TableLogic 的 deleted=0 过滤）。
      * 供借阅/罚金历史检索使用：读者被逻辑删除后，用其旧证号仍应能搜到历史流水
      * （此前走 MP 默认查询会过滤已删用户，导致 keyword 检索结果为空）。
