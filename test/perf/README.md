@@ -5,7 +5,8 @@
 | 脚本 | 作用 |
 |---|---|
 | `seed_perf.py` | 压测造数：M/L 数据档批量写入专用库 `library_db_perf`（强制 `_perf` 护栏，不碰 `library_db` / `library_db_test`） |
-| `run_perf.py` | 统一压测 runner：只读接口持续并发负载（`light` / `medium` / `soak`），输出 `summary.json` + `summary.md`（环境指纹、吞吐、错误率、p50/p95/p99、soak 分段漂移）；`firstscreen` 尚未实现 |
+| `run_perf.py` | 统一压测 runner：只读接口持续并发负载（`light` / `medium` / `soak`），输出 `summary.json` + `summary.md`（环境指纹、吞吐、错误率、p50/p95/p99、soak 分段漂移）；首屏测量见独立脚本 `firstscreen.js`（§4） |
+| `firstscreen.js` | 首屏 FCP/LCP 测量（headless Chromium，冷/热缓存分开采样，输出 `summary.json` + `summary.md`；独立脚本，不经 `run_perf.py`） |
 | `bench_audit_rules.py` | 巡检 14 项检查（10 条规则）在万级数据（1 万图书 / 5 万借阅）下的逐条 SQL 耗时；口径为规则 SQL 逐条耗时之和，不是 `/audit/run` 端到端时延 |
 | `bench_api.py` | 单次接口响应与并发容量采样（登录 / 用户列表 / 统计聚合 / 排行 / 在借记录 / 图书关键词检索等） |
 | `verify_audit_rules.py` | 巡检 14 项检查的双向验证（注入 14 类异常应全部检出、4 类合法边界应不误报），对应「14/14 检出、4/4 未误报」 |
@@ -54,7 +55,7 @@ python test/perf/run_perf.py --profile light --dry-run    # 只打印计划，�
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `--profile` | `light` | `light`（30s / 8 并发）、`medium`（60s / 40 并发）、`soak`（30m / 20 并发）、`firstscreen`（**尚未实现**，退出码 2 并提示，不产出占位数字） |
+| `--profile` | `light` | `light`（30s / 8 并发）、`medium`（60s / 40 并发）、`soak`（30m / 20 并发）、`firstscreen`（首屏测量请用独立脚本 `firstscreen.js`（见 §4）；`run_perf.py --profile firstscreen` 仍退出码 2 并提示，不产出占位数字） |
 | `--base-url` | `http://127.0.0.1:8080` | 后端地址；端口为 5173/8088/9088 时打印警告 |
 | `--duration` | 随 profile | 如 `30s` / `5m` / `1h` / `90`（无单位=秒）；soak 默认 `30m` |
 | `--concurrency` | 随 profile | 并发线程数（light=8 / medium=40 / soak=20） |
@@ -89,7 +90,7 @@ python test/perf/run_perf.py --profile light --dry-run    # 只打印计划，�
 - 使用标准库 `urllib`，每个请求新建 TCP 连接（未模拟浏览器 keep-alive）；吞吐为客户端观测口径。
 - 不采集服务端 CPU / 内存 / JVM 堆 / MySQL 连接数，请配合 `docker stats`、JVM 与 MySQL 监控外部观测。
 - 不校验数据库实际行数：数据档由 `--data-profile` 声明，行数请用 `seed_perf.py` 输出或 SQL 自查。
-- `firstscreen`（首屏 FCP/LCP）**尚未实现**：当前没有 `test/perf/firstscreen.js`，也不产出占位数字；首屏口径见 `docs/22` §3/§4，待后续补充。
+- `run_perf.py` 不含首屏测量：首屏 FCP/LCP 由独立脚本 `test/perf/firstscreen.js` 测量（见 §4；`--profile firstscreen` 仍退出码 2 并提示）；首屏口径见 `docs/22` §3/§4。
 - Docker 限额模拟在外部做（compose 的 `cpus`/`mem_limit` 或 `docker update`），并用 `--env-desc` 标注「模拟档」。
 
 ## 3. 原有脚本（`bench_audit_rules.py` / `bench_api.py` / `verify_audit_rules.py`）
@@ -105,3 +106,42 @@ python test/perf/bench_audit_rules.py             # 实跑（约 1-3 分钟）
 - `verify_audit_rules.py` 用法见脚本头部说明与 `docs/22` §5.1。
 - 报告输出在 `test/artifacts/`（运行时生成，不入库）；请以自己本次运行生成的报告与环境信息为准。
 - 已知历史参考：2026-10-24 在万级数据上巡检 14 项串行 SQL 约 925 ms（最慢 R1 98 ms）；这是单次样本、未记录测试机硬件，不构成任何环境下的承诺。
+
+## 4. 首屏测量：`firstscreen.js`
+
+独立脚本（不接进 `run_perf.py`）：用 headless Chromium 测量生产构建页面的首屏指标，冷/热缓存分开采样，输出 `summary.json` + `summary.md`。前置：前端已 `npm run build`，产物经静态服务器 / `vite preview` / Nginx 提供（默认 `http://127.0.0.1:4173/`；**不测开发服务器 5173**）；Playwright 使用项目既有依赖 `test/browser/node_modules/playwright`。
+
+```powershell
+node test/perf/firstscreen.js --url http://127.0.0.1:4173/ --runs 5
+node test/perf/firstscreen.js --help
+```
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--url` | `http://127.0.0.1:4173/` | 被测页面地址（http/https） |
+| `--runs` | `5` | 每种缓存口径的采样次数（正整数） |
+| `--out` | `<项目根>/test/artifacts/firstscreen_<YYYYMMDD_HHMMSS>/` | 输出目录（自动创建并写 `.gitignore`，内容 `*`） |
+| `--help` | — | 打印用法后退出 0（不启动浏览器） |
+
+**口径**
+
+- **冷缓存（cold）**：每个样本使用全新的 browser context（无缓存、无 service worker），`page.goto(url, { waitUntil: 'load' })`。
+- **热缓存（warm）**：同一 context 首次加载预热（不计入统计），随后 N 次 `page.reload({ waitUntil: 'load' })`。
+- **FCP**：`performance.getEntriesByType('paint')` 中 `first-contentful-paint` 的 `startTime`（ms）。
+- **LCP**：`page.addInitScript` 注入 `PerformanceObserver({ type: 'largest-contentful-paint', buffered: true })` 记录最新值到 `window.__libmsLcp`；load 后等待稳定（1 秒内不再变化，最长 6 秒上限），拿不到为 `null`，不造数。
+- **TTFB / DOMContentLoaded / load**：`performance.getEntriesByType('navigation')[0]` 的 `responseStart` / `domContentLoadedEventEnd` / `loadEventEnd`（ms）。
+- 每个样本记录 `fcp_ms`、`lcp_ms`、`ttfb_ms`、`domcontentloaded_ms`、`load_ms`、`ok`、`error`（另含 `lcp_element`、console/page error 计数）；单个样本失败记 `ok:false` 并继续其它样本，`goto`/`reload` 失败直接中文报错并以非 0 退出（不自动重试）。
+
+**输出与退出码**
+
+- `summary.json`：`tool` / `version` / `generated_at` / `url` / `runs` / `chromium_version` / `metrics`（cold、warm 各自的有效样本数与各指标 `n` / `median` / `max`）/ `samples`（逐样本原始值）/ `notes`。
+- `summary.md`：人读报告（头信息、冷/热两张中位数/最大值表、口径与限制、样本明细）。
+- 终端打印冷/热各指标中位数与报告路径；缺值（`null`）不参与统计，报告中给出各指标有效样本数。
+- 退出码：`0` 成功；`1` 数据不足（某口径零有效样本，或 FCP/LCP 等指标在两种口径下均未采到有效值）；`2` 参数错误、Playwright/Chromium 启动失败或页面导航失败。
+
+**限制（如实披露）**
+
+- headless Chromium 的 LCP 与真实 Chrome/Edge 可能有差异。
+- 未做网络节流/低端设备模拟。
+- 测量的是「生产构建 + 静态服务」的首屏（不测开发服务器 5173）。
+- 样本数少时中位数只代表本次测量；无环境档位含义。

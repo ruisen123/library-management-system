@@ -30,6 +30,9 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "test"))
+import _common as _C  # noqa: E402
+
 JAR = os.path.join(ROOT, "backend", "target", "libms-backend-1.0.0.jar")
 SEED = os.path.join(ROOT, "docs", "04_数据库设计.sql")
 ARTIFACTS = os.path.join(ROOT, "test", "artifacts")
@@ -74,8 +77,8 @@ def db_exec(sql, database=DB_TMP):
 
 
 def db_one(sql, database=DB_TMP):
-    rc, out, _ = db_exec(sql, database)
-    return out if rc == 0 else None
+    """标量查询委托 _common.db_one（唯一真源；保留默认库 DB_TMP 的签名以兼容现有调用）。"""
+    return _C.db_one(sql, database=database)
 
 
 # ---------------- 假 SMTP ----------------
