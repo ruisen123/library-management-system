@@ -126,6 +126,7 @@ public class BookServiceImpl implements BookService {
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void add(BookDTO dto) {
+        validatePublishDateRange(dto.getPublishDate());
         // 锁序：category -> publisher -> 插入 book（新增无既有 book 行）。
         // 先锁父行，使分类/出版社删除（先锁自己的父行）与本校验/插入串行化；
         // READ COMMITTED 下 checkRef 普通读能看到父行最新已提交的 deleted 状态，
@@ -161,6 +162,7 @@ public class BookServiceImpl implements BookService {
         if (exist == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "图书不存在");
         }
+        validatePublishDateRange(dto.getPublishDate());
         // 锁序：book（已先锁）-> category -> publisher；与 add 的 category -> publisher -> insert
         // 及分类/出版社删除的“只锁父行”均不成环。RC 下 checkRef 普通读看到父行最新已提交状态，
         // 避免把图书改到刚被逻辑删除的分类/出版社。
@@ -250,6 +252,14 @@ public class BookServiceImpl implements BookService {
         }
     }
 
+    /** 出版日期年份范围校验：MySQL DATE 支持 1000-01-01 至 9999-12-31，提前拦截避免数据库层报错 */
+    private void validatePublishDateRange(LocalDate publishDate) {
+        if (publishDate != null && (publishDate.getYear() < 1000 || publishDate.getYear() > 9999)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(),
+                    "出版日期需在 1000-01-01 至 9999-12-31 之间");
+        }
+    }
+
     /** 库存自洽（docs/04）：总册数 = 可借数 + 在借 + 已赔偿，双向约束（既防负账目，也防“幽灵册数”） */
     private void validateStockSelfConsistent(Integer totalStock, Integer stock, int heldCount, int readyCount) {
         if (totalStock == null || stock == null || totalStock < 0 || stock < 0) {
@@ -286,46 +296,81 @@ public class BookServiceImpl implements BookService {
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public BookImportResultVO importBooks(List<BookImportRow> rows) {
+        return doImportBooks(rows, List.of(), 0);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public BookImportResultVO importBooks(List<BookImportRow> rows, List<String> parseErrors) {
+        return doImportBooks(rows, parseErrors, parseErrors == null ? 0 : parseErrors.size());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public BookImportResultVO importBooks(List<BookImportRow> rows, List<String> parseErrors, int parseErrorTotal) {
+        return doImportBooks(rows, parseErrors, parseErrorTotal);
+    }
+
+    private BookImportResultVO doImportBooks(List<BookImportRow> rows, List<String> parseErrors, int parseErrorTotal) {
         BookImportResultVO result = new BookImportResultVO();
-        if (rows == null || rows.isEmpty()) {
+        List<BookImportRow> safeRows = rows == null ? List.of() : rows;
+        List<String> safeParseErrors = parseErrors == null ? List.of() : parseErrors;
+        // 解析期错误行（如单元格数值格式转换失败）同样计入总行数与失败数，错误明细受统一 100 条上限约束
+        int parseErrorCount = Math.max(parseErrorTotal, safeParseErrors.size());
+        if (parseErrorCount > 0) {
+            result.setTotal(result.getTotal() + parseErrorCount);
+            result.setFailed(result.getFailed() + parseErrorCount);
+            for (String error : safeParseErrors) {
+                if (result.getErrors().size() >= MAX_IMPORT_ERRORS) {
+                    break;
+                }
+                if (StrUtil.isNotBlank(error)) {
+                    result.getErrors().add(error);
+                }
+            }
+        }
+        if (safeRows.isEmpty() && parseErrorCount == 0) {
             return result;
         }
-        // 锁序：category（全表行，按 id 升序）-> publisher（全表行，按 id 升序）-> 预加载 map/逐行插入。
-        // 导入事务期间禁止并发删除分类/出版社（删除需先锁同一父行）；READ COMMITTED 保证持锁后的
-        // 预加载 map 读到最新已提交数据（已删分类/出版社不会出现在 map 中）。
-        // 分类/出版社表很小，单批导入 ≤5000 行，锁全表行可接受。
-        categoryMapper.lockAllForUpdate();
-        publisherMapper.lockAllForUpdate();
-        Map<String, Long> categoryMap = categoryMapper.selectList(null).stream()
-                .collect(Collectors.toMap(c -> c.getName().trim(), Category::getId, (a, b) -> a));
-        Map<String, Long> publisherMap = publisherMapper.selectList(null).stream()
-                .collect(Collectors.toMap(p -> p.getName().trim(), Publisher::getId, (a, b) -> a));
-        // 预取文件内 ISBN 对应的现有图书（含逻辑删除过滤），减少逐行查库
-        List<String> isbns = rows.stream().map(BookImportRow::getIsbn)
-                .filter(StrUtil::isNotBlank).map(String::trim).map(s -> s.toUpperCase(Locale.ROOT))
-                .distinct().toList();
-        Set<String> existing = new HashSet<>();
-        if (!isbns.isEmpty()) {
-            bookMapper.selectList(new LambdaQueryWrapper<Book>().in(Book::getIsbn, isbns))
-                    .forEach(b -> existing.add(b.getIsbn().toUpperCase(Locale.ROOT)));
-        }
-        Set<String> seen = new HashSet<>();
-        int rowNo = 1; // Excel 第 1 行为表头
-        for (BookImportRow row : rows) {
-            rowNo++;
-            if (isBlankImportRow(row)) {
-                continue;
+        if (!safeRows.isEmpty()) {
+            // 锁序：category（全表行，按 id 升序）-> publisher（全表行，按 id 升序）-> 预加载 map/逐行插入。
+            // 导入事务期间禁止并发删除分类/出版社（删除需先锁同一父行）；READ COMMITTED 保证持锁后的
+            // 预加载 map 读到最新已提交数据（已删分类/出版社不会出现在 map 中）。
+            // 分类/出版社表很小，单批导入 ≤5000 行，锁全表行可接受。
+            categoryMapper.lockAllForUpdate();
+            publisherMapper.lockAllForUpdate();
+            Map<String, Long> categoryMap = categoryMapper.selectList(null).stream()
+                    .collect(Collectors.toMap(c -> c.getName().trim(), Category::getId, (a, b) -> a));
+            Map<String, Long> publisherMap = publisherMapper.selectList(null).stream()
+                    .collect(Collectors.toMap(p -> p.getName().trim(), Publisher::getId, (a, b) -> a));
+            // 预取文件内 ISBN 对应的现有图书（含逻辑删除过滤），减少逐行查库
+            List<String> isbns = safeRows.stream().map(BookImportRow::getIsbn)
+                    .filter(StrUtil::isNotBlank).map(String::trim).map(s -> s.toUpperCase(Locale.ROOT))
+                    .distinct().toList();
+            Set<String> existing = new HashSet<>();
+            if (!isbns.isEmpty()) {
+                bookMapper.selectList(new LambdaQueryWrapper<Book>().in(Book::getIsbn, isbns))
+                        .forEach(b -> existing.add(b.getIsbn().toUpperCase(Locale.ROOT)));
             }
-            result.setTotal(result.getTotal() + 1);
-            try {
-                Book book = toImportBook(row, categoryMap, publisherMap, seen, existing);
-                bookMapper.insert(book);
-                result.setSuccess(result.getSuccess() + 1);
-            } catch (IllegalArgumentException e) {
-                addImportError(result, rowNo, e.getMessage());
+            Set<String> seen = new HashSet<>();
+            int seqRowNo = 1; // 无真实行号时的回退序号（兼容直接调用服务层的旧口径）
+            for (BookImportRow row : safeRows) {
+                seqRowNo++;
+                if (isBlankImportRow(row)) {
+                    continue;
+                }
+                int rowNo = row.getRowNo() != null ? row.getRowNo() : seqRowNo;
+                result.setTotal(result.getTotal() + 1);
+                try {
+                    Book book = toImportBook(row, categoryMap, publisherMap, seen, existing);
+                    bookMapper.insert(book);
+                    result.setSuccess(result.getSuccess() + 1);
+                } catch (IllegalArgumentException e) {
+                    addImportError(result, rowNo, e.getMessage());
+                }
+                // 说明：数据库级异常（如并发导入同一 ISBN 撞唯一索引）不在此捕获，
+                // 由整批事务回滚并交由 GlobalExceptionHandler 返回统一提示，避免在事务内吞异常后提交状态不确定。
             }
-            // 说明：数据库级异常（如并发导入同一 ISBN 撞唯一索引）不在此捕获，
-            // 由整批事务回滚并交由 GlobalExceptionHandler 返回统一提示，避免在事务内吞异常后提交状态不确定。
         }
         if (result.getTotal() == 0) {
             throw new BusinessException("未读取到有效数据行，请检查模板是否填写内容");
@@ -349,9 +394,11 @@ public class BookServiceImpl implements BookService {
                 && StrUtil.isBlank(row.getLocation()) && StrUtil.isBlank(row.getDescription());
     }
 
+    private static final int MAX_IMPORT_ERRORS = 100;
+
     private void addImportError(BookImportResultVO result, int rowNo, String message) {
         result.setFailed(result.getFailed() + 1);
-        if (result.getErrors().size() < 100) {
+        if (result.getErrors().size() < MAX_IMPORT_ERRORS) {
             result.getErrors().add("第 " + rowNo + " 行：" + message);
         }
     }
@@ -454,13 +501,16 @@ public class BookServiceImpl implements BookService {
         if (value == null) {
             return null;
         }
-        // 兼容 Excel 日期单元格读出的 "yyyy-MM-dd HH:mm:ss" / "yyyy/M/d HH:mm:ss"
-        if (value.length() > 10) {
-            value = value.substring(0, 10).trim();
-        }
+        // 兼容 Excel 日期单元格读出的 "yyyy-MM-dd HH:mm:ss" / "yyyy/M/d HH:mm:ss" 等带时间形式：
+        // 按首个空白切出日期段再解析，避免按固定长度截断把单数字月/日截坏（如 "2024/1/5 0:00:00"）
+        String datePart = value.split("\\s+", 2)[0];
         for (DateTimeFormatter formatter : IMPORT_DATE_FORMATS) {
             try {
-                return LocalDate.parse(value, formatter);
+                LocalDate date = LocalDate.parse(datePart, formatter);
+                if (date.getYear() < 1000 || date.getYear() > 9999) {
+                    throw new IllegalArgumentException("出版日期需在 1000-01-01 至 9999-12-31 之间");
+                }
+                return date;
             } catch (DateTimeParseException ignored) {
                 // 尝试下一种格式
             }
