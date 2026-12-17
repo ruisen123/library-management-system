@@ -73,8 +73,11 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void add(UserDTO dto) {
+        // 登录名与登录入口同口径规范化：登录端先 trim 再按登录名查询，
+        // 新增时若原样入库带空白登录名，唯一性检查与登录查询会不一致且账号无法登录
+        String username = StrUtil.trim(dto.getUsername());
         // 登录名非空校验（新增必填）
-        if (StrUtil.isBlank(dto.getUsername())) {
+        if (StrUtil.isBlank(username)) {
             throw new BusinessException("登录名不能为空");
         }
         // 角色合法性校验（防御非法值写入）
@@ -85,15 +88,18 @@ public class UserServiceImpl implements UserService {
         }
         // 登录名唯一性校验
         Long usernameCount = sysUserMapper.selectCount(
-                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, dto.getUsername())
+                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, username)
         );
         if (usernameCount > 0) {
             throw new BusinessException("登录名已存在");
         }
+        // 手机号规范化：与 updateProfile 同口径，空/纯空白归一为 null（空值只用 null），
+        // 校验唯一性与入库均使用规范化后的值，避免带空白变体与显示不一致
+        String phone = StrUtil.isBlank(dto.getPhone()) ? null : StrUtil.trim(dto.getPhone());
         // 手机号唯一性校验（与自助注册同口径；逻辑删除后可复用）
-        if (StrUtil.isNotBlank(dto.getPhone())) {
+        if (phone != null) {
             Long phoneCount = sysUserMapper.selectCount(
-                    new LambdaQueryWrapper<SysUser>().eq(SysUser::getPhone, dto.getPhone()));
+                    new LambdaQueryWrapper<SysUser>().eq(SysUser::getPhone, phone));
             if (phoneCount > 0) {
                 throw new BusinessException("该手机号已存在");
             }
@@ -108,7 +114,7 @@ public class UserServiceImpl implements UserService {
             }
         }
         SysUser user = new SysUser();
-        user.setUsername(dto.getUsername());
+        user.setUsername(username);
         // 密码加密存储：默认 123456
         user.setPassword(BCrypt.hashpw(StrUtil.blankToDefault(dto.getPassword(), "123456")));
         user.setRealName(dto.getRealName());
@@ -117,7 +123,7 @@ public class UserServiceImpl implements UserService {
         // 空串不是 NULL、会占用唯一位，导致后续"未填证号"的账号全部撞唯一约束
         user.setReaderNo(StrUtil.isBlank(dto.getReaderNo()) ? null : dto.getReaderNo());
         user.setGender(dto.getGender() == null ? 0 : dto.getGender());
-        user.setPhone(dto.getPhone());
+        user.setPhone(phone);
         user.setStatus(1);
         user.setBorrowedCount(0);
         user.setBorrowLimit(dto.getBorrowLimit() == null ? ruleProperties.getMaxBorrow() : dto.getBorrowLimit());
@@ -127,7 +133,7 @@ public class UserServiceImpl implements UserService {
         user.setEmailNotify(dto.getEmailNotify() == null ? 1 : dto.getEmailNotify());
         sysUserMapper.insert(user);
         // 管理侧写操作审计留痕
-        operationLogService.record("USER_ADD", "新增用户[" + dto.getUsername() + "]（" + dto.getRole() + "）");
+        operationLogService.record("USER_ADD", "新增用户[" + username + "]（" + dto.getRole() + "）");
     }
 
     @Override
@@ -183,11 +189,13 @@ public class UserServiceImpl implements UserService {
                 throw new BusinessException("读者证号已存在");
             }
         }
+        // 手机号规范化：与新增/个人资料同口径，空/纯空白归一为 null，查重与入库均用规范化后的值
+        String phone = StrUtil.isBlank(dto.getPhone()) ? null : StrUtil.trim(dto.getPhone());
         // 手机号唯一性校验（排除自身；逻辑删除后可复用）
-        if (StrUtil.isNotBlank(dto.getPhone())) {
+        if (phone != null) {
             Long phoneCount = sysUserMapper.selectCount(
                     new LambdaQueryWrapper<SysUser>()
-                            .eq(SysUser::getPhone, dto.getPhone())
+                            .eq(SysUser::getPhone, phone)
                             .ne(SysUser::getId, dto.getId()));
             if (phoneCount > 0) {
                 throw new BusinessException("该手机号已存在");
@@ -201,7 +209,7 @@ public class UserServiceImpl implements UserService {
                 .set(SysUser::getReaderNo, StrUtil.isBlank(dto.getReaderNo()) ? null : dto.getReaderNo())
                 // gender 列 NOT NULL：空值兜底为 0（与 add()/updateProfile() 口径一致，避免 NULL 触发完整性约束异常）
                 .set(SysUser::getGender, dto.getGender() == null ? 0 : dto.getGender())
-                .set(SysUser::getPhone, dto.getPhone())
+                .set(SysUser::getPhone, phone)
                 .set(SysUser::getBorrowLimit, dto.getBorrowLimit() == null ? ruleProperties.getMaxBorrow() : dto.getBorrowLimit())
                 .set(SysUser::getMaxUnpaid, dto.getMaxUnpaid() == null ? BigDecimal.ZERO : dto.getMaxUnpaid())
                 .set(SysUser::getValidUntil, dto.getValidUntil())
