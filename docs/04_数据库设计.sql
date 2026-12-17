@@ -364,11 +364,14 @@ CREATE INDEX `idx_log_create_time` ON `operation_log` (`create_time`);
 --       故 deleted=1 的历史行不占用唯一名额，删除后可重建同名；
 --       应用层“先查后插”仍保留（友好提示），此约束为并发竞态的原子兜底。
 -- ------------------------------------------------------------
+-- 手机号：仅未删除且非 NULL 的行参与唯一（NULL 不参与唯一约束）；空串由服务端归一为 NULL
 ALTER TABLE `sys_user`
   ADD COLUMN `uk_username`  VARCHAR(30) GENERATED ALWAYS AS (IF(`deleted` = 0, `username`, NULL)) STORED,
-  ADD COLUMN `uk_reader_no` VARCHAR(30) GENERATED ALWAYS AS (IF(`deleted` = 0, `reader_no`, NULL)) STORED;
+  ADD COLUMN `uk_reader_no` VARCHAR(30) GENERATED ALWAYS AS (IF(`deleted` = 0, `reader_no`, NULL)) STORED,
+  ADD COLUMN `uk_phone`     VARCHAR(20) GENERATED ALWAYS AS (IF(`deleted` = 0, `phone`, NULL)) STORED;
 CREATE UNIQUE INDEX `uk_sys_user_username`  ON `sys_user` (`uk_username`);
 CREATE UNIQUE INDEX `uk_sys_user_reader_no` ON `sys_user` (`uk_reader_no`);
+CREATE UNIQUE INDEX `uk_sys_user_phone`     ON `sys_user` (`uk_phone`);
 
 ALTER TABLE `book`
   ADD COLUMN `uk_isbn` VARCHAR(20) GENERATED ALWAYS AS (IF(`deleted` = 0, `isbn`, NULL)) STORED;
