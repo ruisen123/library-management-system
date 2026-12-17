@@ -18,21 +18,27 @@ public interface ReservationMapper extends BaseMapper<Reservation> {
     /**
      * 该书已分配过的最大预约序号（含历史记录，避免取消后序号复用造成排队歧义）。
      *
-     * 必须 FOR UPDATE（当前读）：调用方虽已用 bookMapper.lockByIdForUpdate 锁住图书行，
-     * 但本表查询若走普通快照读，在 REPEATABLE READ 下读到的仍是"事务第一条普通 SELECT 时"的旧快照
-     * （reserve() 里 sysUserMapper.selectById 早于加锁执行，快照已建立），
-     * 并发预约会算出相同序号 → 撞 uk_reservation_book_queue → 被当成"冲突请重试"。
-     * 实测未加锁时 8 并发仅 2 成功。加 FOR UPDATE 后读最新已提交值。
-     * 不会引入死锁：同书的并发已被图书行锁串行化，本间隙锁只存在于串行临界区内。
+     * 不加锁（普通快照读）：调用方 reserve() 在读取之前已用 bookMapper.lockByIdForUpdate 锁住图书行，
+     * 同书的预约/取消/顺延/借还全部被该图书行锁串行化；且预约写事务以 READ COMMITTED 运行，
+     * 每条普通读都是语句级新快照，能看到最新已提交的值 → 不会算出相同序号。
+     *
+     * 2026-12-17 死锁修复（压测真实暴露：1/9057 请求）：此前这里用 FOR UPDATE，MAX() 走
+     * uk_reservation_book_queue(book_id, queue_no) 索引；当目标书还没有预约记录时，当前读会锁住
+     * "上一本书"的最后一条索引记录（并连带其主键行），与相邻书的取消/顺延事务（先改主键行、再锁本表
+     * 索引记录）形成 AB-BA 死锁。READ COMMITTED 下 FOR UPDATE 仍会等上一本的记录，只有普通读
+     * 完全不碰预约表锁（0 锁）才能从根上消除跨书锁耦合。
      */
-    @Select("SELECT IFNULL(MAX(queue_no), 0) FROM reservation WHERE book_id = #{bookId} FOR UPDATE")
+    @Select("SELECT IFNULL(MAX(queue_no), 0) FROM reservation WHERE book_id = #{bookId}")
     Integer selectMaxQueueNo(@Param("bookId") Long bookId);
 
     /**
-     * 当前读：锁住该书全部有效预约（排队中 + 待取书），按 queue_no 排序。
-     * promoteNext 在 RR 事务中若用普通快照读，可能看不到锁图书行前其他事务已提交的
-     * READY 提升，从而把 WAITING 提升到超过 stock。此查询使用 FOR UPDATE 读取最新
-     * 已提交状态；同书并发已被图书行锁串行化，锁序仍为 book -> reservation。
+     * 当前读：锁住该书全部有效预约（排队中 + 待取书），按 queue_no 排序。保留 FOR UPDATE 是为了拿到
+     * 最新已提交状态（promoteNext 的调用方在加锁前可能已有更早的读语句）。调用方已持有图书行锁，
+     * 同书并发已被串行化，锁序仍为 book -> reservation。
+     *
+     * 2026-12-17：调用 promoteNext 的写事务统一以 READ COMMITTED 运行——该隔离级别下本查询只锁
+     * 实际匹配的本书记录（记录锁，无间隙锁），不会再对"下一本书的第一条索引记录"加间隙锁而阻塞
+     * 其他书的预约插入（REPEATABLE READ 下实测会加 X,GAP 锁并拦住相邻书的插入）。
      */
     @Select("SELECT * FROM reservation WHERE book_id = #{bookId} AND status IN (1, 2) "
             + "ORDER BY queue_no FOR UPDATE")
