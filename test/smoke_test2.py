@@ -219,7 +219,7 @@ prof = req("GET", "/profile", token=rt)
 check("查询个人资料", prof["code"] == 200 and prof["data"]["username"] == "reader001", prof)
 up = req("PUT", "/profile", token=rt, body={"realName": "张三", "gender": 1, "phone": "13800000003"})
 check("修改资料成功", up["code"] == 200, up)
-pw_bad = req("PUT", "/profile/password", token=rt, body={"oldPassword": "wrong", "newPassword": "abc123"})
+pw_bad = req("PUT", "/profile/password", token=rt, body={"oldPassword": "wrong", "newPassword": "StrongPass1"})
 check("原密码错误拒绝改密", pw_bad["code"] != 200, pw_bad["msg"])
 
 # ============ 6. 赔偿登记 ============

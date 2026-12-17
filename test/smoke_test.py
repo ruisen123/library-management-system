@@ -263,7 +263,7 @@ r = req("GET", "/rule/config", token=at)
 check("借阅规则 200（admin，maxBorrow=5）", r["code"] == 200 and r["data"]["maxBorrow"] == 5, r)
 r = req("GET", "/logs?page=1&size=5", token=at)
 check("操作日志查询 200（admin）", r["code"] == 200, r)
-r = req("PUT", "/profile/password", token=rt, body={"oldPassword": "wrong-old", "newPassword": "x123456"})
+r = req("PUT", "/profile/password", token=rt, body={"oldPassword": "wrong-old", "newPassword": "StrongPass1"})
 check("改密-原密码错误被拒（无副作用探活）", r["code"] != 200, r["msg"])
 
 # ---------- 11. 业务规则补充（第二十二轮：累计计数递增 / 冻结读者还书）----------
