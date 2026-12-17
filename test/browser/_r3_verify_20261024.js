@@ -59,7 +59,7 @@ async function loginRole(page, tid) {
   await page.locator('.el-dialog .cover-editor .book-cover__fallback').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   const fb = await coverItem.locator('.book-cover__fallback').count();
   pass('B5 填坏地址 → 降级为生成封面（不显示坏图）', fb >= 1, 'fallback=' + fb);
-  const warn = await coverItem.locator('span:has-text("该地址加载不出来")').count();
+  const warn = await coverItem.locator('.cover-tip--warn:has-text("该地址加载不出来")').count();
   pass('B6 坏地址出现「已回退」提示（管理员不再误以为生效）', warn >= 1, 'warn=' + warn);
   await input.fill('/covers/9787111407010.jpg');
   // F-3：等改回可用地址后重新出图（加载成功）且回退提示消失（原固定 1500ms）
@@ -71,7 +71,7 @@ async function loginRole(page, tid) {
     return !warn && !!img && img.complete && img.naturalWidth > 0 &&
       (img.getAttribute('src') || '').includes('/covers/9787111407010.jpg');
   }, null, { timeout: 8000 }).catch(() => {});
-  const warn2 = await coverItem.locator('span:has-text("该地址加载不出来")').count();
+  const warn2 = await coverItem.locator('.cover-tip--warn:has-text("该地址加载不出来")').count();
   const img2 = (await coverItem.locator('.book-cover__img').getAttribute('src').catch(() => '')) || '';
   pass('B7 改回可用地址 → 提示消失并重新出图（watch 修正生效）',
     warn2 === 0 && img2.includes('9787111407010'), 'warn=' + warn2 + ' src=' + img2);

@@ -36,7 +36,7 @@ async function loginRole(page, tid) {
   pass('E3 出现「从电脑选择图片」按钮', btn >= 1, 'count=' + btn);
   const before = await dlg.locator('.cover-url input').inputValue().catch(() => '');
   const fileInput = dlg.locator('input[type="file"]').first();
-  await fileInput.setInputFiles(path.resolve('../../frontend/public/covers/9787111544937.jpg'));
+  await fileInput.setInputFiles(path.resolve(__dirname, '../../frontend/public/covers/9787111544937.jpg'));
   let after = '', naturalW = 0, okMsg = false;
   // F-3：等选图上传完成——封面地址写回 /upload/ 且“封面已上传”提示出现（原 12×700ms 固定轮询）
   await waitFor(page, () => {
