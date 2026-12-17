@@ -122,7 +122,7 @@ npm run lint:check
 npm run test:unit        # Vitest
 npm run build
 
-# 后端测试（86 项：纯逻辑 + 集成；集成测试用独立库 library_db_junit，不碰 library_db）
+# 后端测试（138 项：纯逻辑 + 集成；集成测试用独立库 library_db_junit，不碰 library_db）
 cd backend
 mvn -B test
 

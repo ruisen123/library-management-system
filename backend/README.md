@@ -77,8 +77,8 @@ curl -X POST http://localhost:8080/auth/login \
 ## 测试
 
 ```bash
-mvn test                                   # 全部 81 项：38 项纯逻辑单测 + 43 项核心服务集成测试
-mvn test -Dtest='!*IntegrationTest'        # 只跑 38 项纯逻辑单测（不需要 MySQL）
+mvn test                                   # 全部 138 项：50 项纯逻辑单测 + 88 项核心服务集成测试
+mvn test -Dtest='!*IntegrationTest'        # 只跑 50 项纯逻辑单测（不需要 MySQL）
 ```
 
 - 集成测试：`BorrowServiceIntegrationTest` 18 项 / `ReservationServiceIntegrationTest` 6 项 / `AuthServiceIntegrationTest` 15 项（注册防提权、登录防爆破与锁定、密码指纹改密后旧令牌失效、拦截器 401/403、服务端登出令牌吊销、multipart 登录前 401/超限前 413 守卫）；纯逻辑另有 `GlobalExceptionHandlerTest` 2 项（业务失败 500 与系统异常 503 分码）。用 `@SpringBootTest` 起完整 Spring 上下文，连**独立测试库 `library_db_junit`**（每次测试前用 `../docs/04_数据库设计.sql` 重置表），**不会触碰 `library_db`**。
