@@ -30,7 +30,7 @@ try:
 except Exception:
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# B03-B 起规则定义按规则族拆到 audit/rules/ 下的 Provider（经 AuditRuleRegistry 有序注册），
+# 规则定义按规则族拆到 audit/rules/ 下的 Provider（经 AuditRuleRegistry 有序注册），
 # 静态解析扫描该目录全部 .java 源文件（不再只读 AuditRules.java 门面）。
 JAVA_RULES_DIR = os.path.join(ROOT, "backend", "src", "main", "java", "com", "library", "audit", "rules")
 JAVA_RULE_PROPERTIES = os.path.join(ROOT, "backend", "src", "main", "java", "com", "library", "config", "RuleProperties.java")
@@ -99,7 +99,7 @@ def baseline_check():
 
 
 def default_rule_placeholders():
-    """R8 的判定 SQL 自 B01-B 起由 AuditRules.build(RuleProperties) 运行时拼接（罚金单价同源）。
+    """R8 的判定 SQL 由 AuditRules.build(RuleProperties) 运行时拼接（罚金单价同源）。
 
     静态比对口径表时按 RuleProperties 源码里的默认值代入，不在本文件写死金额。
     """
@@ -115,7 +115,7 @@ def default_rule_placeholders():
 def parse_java_rules():
     """从 Java 规则 Provider 提取 {编号: 判定SQL}（第一条 SELECT 即判定 SQL，第二条为定位 SQL）。
 
-    B03-B 起规则定义按规则族拆到 audit/rules/ 下的 Provider（经 AuditRuleRegistry 有序注册），
+    规则定义按规则族拆到 audit/rules/ 下的 Provider（经 AuditRuleRegistry 有序注册），
     这里按文件名排序读取该目录全部 .java 源文件，再按 `new AuditRule(` 切块提取。
     支持字符串字面量 + 规则变量（如 finePerDay）+ 字符串字面量的拼接（R8 由配置同源生成）；
     变量按 RuleProperties 默认值代入。其它规则仍是单个字面量，行为不变。

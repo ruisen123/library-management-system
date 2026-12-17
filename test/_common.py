@@ -119,8 +119,8 @@ def db_multi(sql):
 def db_one(sql, database=None):
     """直查数据库返回单值；mysql 不可用返回 None。
 
-    对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（2026-12-16 全量回归实测
-    reservation_test / extension_test 各遇到一次，见内部资料 2026-12-16_依赖治理C方案）。
+    对「mysql 返回码 0 但 stdout 为空」的瞬态读空重试 2 次（回归测试中在
+    reservation_test / extension_test 各遇到一次）。
     仅对 SELECT 重试；写语句（INSERT/UPDATE/DELETE 等）只执行一次。
     database 缺省（None）查 DB_NAME；显式指定库名时改查该库（如 extension_test 的临时库）。
     """

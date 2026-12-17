@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 预约并发回归（2026-12-17 死锁修复）：真实 MySQL 测试库 library_db_junit。
  *
- * 背景：B07-A 写负载（借→续借→还 + 预约→取消）在 8 并发 / 9057 请求里暴露 1 次 InnoDB 死锁：
+ * 背景：预约→取消写负载（借→续借→还 + 预约→取消）在 8 并发 / 9057 请求里暴露 1 次 InnoDB 死锁：
  *   事务 A（书 19796 的 reserve）执行 SELECT IFNULL(MAX(queue_no),0) ... WHERE book_id=19796 FOR UPDATE，
  *   目标书尚无预约记录时走 uk_reservation_book_queue 范围扫描，锁住了"上一本书"19793 的最后一条索引记录
  *   并等待其主键行；事务 B（书 19793 的 cancel）已改主键行、又在 promoteNext 的当前读里等待该索引记录

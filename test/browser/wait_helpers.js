@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * F-3 条件等待 helper（各浏览器脚本只读引用）。
+ * 条件等待 helper（各浏览器脚本只读引用）。
  *
  * 只封装“条件 / 帧节奏”等待，内部不使用 page.waitForTimeout。
  * 用法：const { waitFor, frames, poll } = require('./wait_helpers');
