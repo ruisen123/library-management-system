@@ -2,7 +2,7 @@
 """LibMS 统一性能压测 runner（test/perf/run_perf.py）。
 
 用途：按 docs/22_性能口径与压测指南.md 的口径，对运行中的 LibMS 后端发起持续并发负载
-      （默认只读接口；加 --writes 后按权重混入「借书+还书」成对写负载，读:写 = 80:20），
+      （默认只读接口；加 --writes 后按权重混入「借书→续借→还书」三步写负载，读:写 = 80:20），
       输出环境指纹 + 吞吐/错误率/延迟分位数（p50/p95/p99）+ soak 分段漂移，
       生成 summary.json 与 summary.md。
 
@@ -12,7 +12,7 @@
   python test/perf/run_perf.py --profile soak --duration 30m --env-desc "2C2G (Docker 限额模拟)"
   python test/perf/run_perf.py --profile light --dry-run    # 只看计划，不联网/不写文件
   python test/perf/run_perf.py --profile light --dry-run --writes    # 查看写负载计划（不联网）
-  python test/perf/run_perf.py --profile light --writes --data-profile M    # 混入借还写负载
+  python test/perf/run_perf.py --profile light --writes --data-profile M    # 混入借书→续借→还书写负载
 
 前置：
   1. 后端已启动（默认 --base-url http://127.0.0.1:8080；不要用前端端口 5173/8088/9088）
@@ -24,9 +24,10 @@
   - 默认全部为只读接口（GET /books、/borrow-records、/stats/overview、/stats/trend）+ 登录取令牌；
     不调用任何业务写接口。
   - 可选 --writes（默认关）：读接口权重按比例缩放到 80（24/12/20/12/12），写负载为权重 20 的
-    「POST /borrow → POST /return」成对任务（librarian01 账号；借书成功拿到 data.id 才还书；
-    还书失败补偿重试 1 次）。会真实写入 borrow_record / operation_log（读者在借数借还后回到 0，
-    book.borrow_count 累计 +1），仅用于专用库（library_db_perf / *_perf），请勿对演示库运行。
+    「POST /borrow → POST /renew → POST /return」三步任务（librarian01 账号；借书成功拿到 data.id
+    才续借，无论续借成败都还书；续借失败不重试；还书失败补偿重试 1 次）。会真实写入
+    borrow_record / operation_log（读者在借数借书→续借→还书后回到 0，book.borrow_count 累计 +1，续借次数=1），
+    仅用于专用库（library_db_perf / *_perf），请勿对演示库运行。
   - 登录成功会由后端写一条 operation_log（LOGIN）审计记录，属认证路径固有行为；负载中每 60s 重新登录刷新令牌。
   - firstscreen（首屏 FCP/LCP）尚未实现：--profile firstscreen 会明确提示并以非 0 退出，不产出占位数字。
 """
@@ -85,15 +86,17 @@ UNSPECIFIED_DATA_DESC = "未声明（本工具不校验数据库实际行数；�
 
 # —— 写负载（--writes，默认关）：读:写 = 80:20 ——
 # 读接口相对权重不变（30/15/25/15/15 按比例缩放到 80 → 24/12/20/12/12）；
-# 写负载按权重 20 作为「借书 + 还书」成对任务参与选择（不会单独选中 POST /return）；
-# WRITE_ENDPOINTS 的 weight 各 10 仅用于 by_endpoint/summary.md 展示（两项合计 20）。
+# 写负载按权重 20 作为「借书 → 续借 → 还书」三步任务参与选择（不会单独选中某个写接口）；
+# WRITE_ENDPOINTS 的 weight 7/6/7（合计 20）仅用于 by_endpoint/summary.md 展示。
 READ_WEIGHT_WRITES = 80
 WRITE_PAIR_WEIGHT = 20
 WRITE_ENDPOINTS = [
     {"name": "POST /borrow", "method": "POST", "path": "/borrow", "account": "librarian01",
-     "weight": 10, "write": True},
+     "weight": 7, "write": True},
+    {"name": "POST /renew", "method": "POST", "path": "/renew", "account": "librarian01",
+     "weight": 6, "write": True},
     {"name": "POST /return", "method": "POST", "path": "/return", "account": "librarian01",
-     "weight": 10, "write": True},
+     "weight": 7, "write": True},
 ]
 PERF_BOOK_KEYWORD = "性能测试"
 PERF_BOOK_POOL_SIZE = 200
@@ -105,7 +108,8 @@ def endpoints_for(writes_enabled):
     """返回本次运行的接口清单。
 
     - 只读模式：直接返回原 ENDPOINTS（对象、顺序、权重与旧版完全一致，不新增字段）；
-    - 写模式：读接口权重按 80/100 等比缩放（24/12/20/12/12）+ 两个写接口（weight 各 10，write=True）。
+    - 写模式：读接口权重按 80/100 等比缩放（24/12/20/12/12）+ 三个写接口
+      （POST /borrow、POST /renew、POST /return，weight 7/6/7 合计 20，write=True；仅展示权重）。
     """
     if not writes_enabled:
         return ENDPOINTS
@@ -123,7 +127,7 @@ def build_tasks(writes_enabled):
 
     - 只读模式：tasks = 5 个读接口任务（权重 30/15/25/15/15，与旧版逐项一致）；
     - 写模式：tasks = 5 个读接口任务（权重 80 等比缩放：24/12/20/12/12，合计 80）
-      + 1 个写负载成对任务（权重 20）；选中写任务 = 一次「借书 →（成功才）还书」。
+      + 1 个写负载任务（权重 20）；选中写任务 = 一次「借书 →（借书成功才）续借 →（无论续借成败都）还书」。
     """
     endpoints = endpoints_for(writes_enabled)
     if not writes_enabled:
@@ -416,10 +420,12 @@ def resolve_write_books(base_url, token):
 
 
 def run_write_probe(base_url, tokens, reader_id, book_id):
-    """写负载预检：用 librarian01 真实做一次「借书 → 还书」（不计入 Stats）。
+    """写负载预检：用 librarian01 真实做一次「借书 → 续借 → 还书」（不计入 Stats）。
 
-    还书失败时与负载阶段策略一致再补偿重试 1 次。返回 (ok, err_msg)。
-    注意：探针会真实写库 1 条借阅记录（已归还）并产生 BORROW/RETURN 操作日志。
+    - 借书失败 / 借书缺 data.id：直接返回失败（无记录可续借或归还）；
+    - 续借失败：不重试，但**仍继续还书**（归还失败同样补偿重试 1 次），最后返回失败并说明续借原因；
+    - 还书失败：与负载阶段策略一致补偿重试 1 次，仍失败则返回失败并提示人工归还/重建 perf 库。
+    返回 (ok, err_msg)。注意：探针会真实写库 1 条借阅记录（已归还）并产生 BORROW/RENEW/RETURN 操作日志。
     """
     tok = tokens.token_for("librarian01")
     ok, _ms, hs, et, detail, _bc, payload = do_request_full(
@@ -435,7 +441,17 @@ def run_write_probe(base_url, tokens, reader_id, book_id):
         rec_id = None
     if rec_id is None:
         return False, ("写负载探针 POST /borrow 返回 code=200 但缺少可用的 data.id（readerId=%s bookId=%s），"
-                       "无法继续还书；请检查后端 /borrow 响应结构。" % (reader_id, book_id))
+                       "无法继续续借/还书；请检查后端 /borrow 响应结构。" % (reader_id, book_id))
+
+    # 第二步：续借探针（失败不重试，但仍要继续还书，避免借阅记录挂在读者名下）
+    nok, _nms, nhs, net, ndetail, _nbc, _np = do_request_full(
+        base_url, "POST", "/renew", token=tok, body={"recordId": rec_id})
+    renew_err = None
+    if not nok:
+        renew_err = ("写负载探针 POST /renew 失败（recordId=%s）：HTTP %s / %s / %s"
+                     % (rec_id, nhs, net, ndetail))
+
+    # 第三步：还书探针（无论续借成败都要执行）
     rok, _rms, rhs, ret, rdetail, _rbc, _rp = do_request_full(
         base_url, "POST", "/return", token=tok, body={"recordId": rec_id})
     if not rok:
@@ -443,20 +459,27 @@ def run_write_probe(base_url, tokens, reader_id, book_id):
         rok2, _rms2, rhs2, ret2, rdetail2, _rbc2, _rp2 = do_request_full(
             base_url, "POST", "/return", token=tok2, body={"recordId": rec_id})
         if not rok2:
-            return False, ("写负载探针 POST /return 失败（recordId=%s，补偿重试 1 次仍失败）：首次 HTTP %s / %s / %s；"
-                           "重试 HTTP %s / %s / %s。该借阅记录仍为在借状态，请人工归还或重建 perf 库后再跑。"
-                           % (rec_id, rhs, ret, rdetail, rhs2, ret2, rdetail2))
+            msg = ("写负载探针 POST /return 失败（recordId=%s，补偿重试 1 次仍失败）：首次 HTTP %s / %s / %s；"
+                   "重试 HTTP %s / %s / %s。该借阅记录仍为在借状态，请人工归还或重建 perf 库后再跑。"
+                   % (rec_id, rhs, ret, rdetail, rhs2, ret2, rdetail2))
+            if renew_err:
+                msg = renew_err + "；且 " + msg
+            return False, msg
         print("[预检] 写负载探针：还书首次失败（%s），补偿重试 1 次成功（recordId=%s）" % (ret, rec_id))
+    if renew_err:
+        return False, renew_err + "（已继续执行还书，借阅记录已归还，recordId=%s）" % rec_id
     return True, None
 
 
 def run_write_pair(idx, rng, start_mono, stats, tokens, base_url, reader_ids, book_pool):
-    """执行一次写负载任务：「POST /borrow →（成功拿到 data.id 才）POST /return」。
+    """执行一次写负载任务：「POST /borrow →（借书成功才）POST /renew →（无论续借成败都）POST /return」。
 
     - 图书：每线程用自己的 rng 从候选池随机挑 1 本可借 perf 图书（200 本池分散并发，避免撞库存）；
     - 读者：worker idx 固定使用 reader_ids[idx]（每 worker 一个，避免撞 borrow_limit=5）；
-    - 借书失败（业务码/HTTP/超时等）：按原错误类型计一次 POST /borrow，不发起还书，不编造成功；
-    - 借书 code=200 但缺 data.id：记为 write_bad_response，同样不还书；
+    - 借书失败（业务码/HTTP/超时等）：按原错误类型计一次 POST /borrow，不发起续借/还书，不编造成功；
+    - 借书 code=200 但缺 data.id：记为 write_bad_response，同样不续借不还书；
+    - 续借（POST /renew {"recordId": id}，librarian01 代办）：不重试；无论成功或失败都继续还书；
+      失败按原错误类型计一次 POST /renew（detail 带 recordId）；
     - 还书首次失败按原错误类型记一次 POST /return，再重试 1 次补偿（重新取令牌）；
       重试成功记一次成功，重试仍失败记为 write_compensation_failed（两次失败均对应真实请求，均计入统计）。
     """
@@ -482,6 +505,17 @@ def run_write_pair(idx, rng, start_mono, stats, tokens, base_url, reader_ids, bo
     if not ok:
         return
 
+    # 第二步：续借（librarian01 代办；失败不重试，且无论成败都继续还书）
+    nok, nms, nhs, net, ndetail, nbc, _np = do_request_full(
+        base_url, "POST", "/renew", token=tok, body={"recordId": rec_id})
+    minute = int(max(0.0, time.monotonic() - start_mono) // 60.0)
+    if nok:
+        stats.record("POST /renew", True, nms, nhs, None, None, nbc, minute)
+    else:
+        ndetail_full = "续借失败（recordId=%s）：%s" % (rec_id, ndetail or "")
+        stats.record("POST /renew", False, nms, nhs, net, ndetail_full, nbc, minute)
+
+    # 第三步：还书（无论续借成功或失败都要执行，避免借阅记录/库存泄漏）
     rok, rms, rhs, ret, rdetail, rbc, _rp = do_request_full(
         base_url, "POST", "/return", token=tok, body={"recordId": rec_id})
     minute = int(max(0.0, time.monotonic() - start_mono) // 60.0)
@@ -511,15 +545,16 @@ def adapt_markdown_for_writes(md):
     """
     pairs = [
         ("- 写操作：未启用（全部为只读接口 + 周期性重新登录）",
-         "- 写操作：已启用（读:写 = 80:20；写负载 = POST /borrow → 成功后 POST /return 成对，账号 librarian01；"
-         "周期性重新登录）\n"
-         "- 写负载副作用：会产生 operation_log / borrow_record 写入（借还成对后读者在借数回 0，"
-         "`book.borrow_count` 累计 +1）；仅用于专用库（library_db_perf / *_perf），请勿对演示库运行\n"
-         "- 写负载预检：1 次真实借还探针（写入并归还 1 条借阅记录；不计入负载统计）"),
+         "- 写操作：已启用（读:写 = 80:20；写负载 = POST /borrow → 成功后 POST /renew → 无论续借成败都 POST /return 三步任务，"
+         "账号 librarian01；周期性重新登录）\n"
+         "- 写负载副作用：会产生 operation_log / borrow_record 写入（借书→续借→还书后读者在借数回 0，"
+         "`book.borrow_count` 累计 +1，续借次数=1）；仅用于专用库（library_db_perf / *_perf），请勿对演示库运行\n"
+         "- 写负载预检：1 次真实「借→续借→还」探针（写入并归还 1 条借阅记录；不计入负载统计）"),
         ("（认证路径固有行为）；除登录外不调用业务写接口。",
-         "（认证路径固有行为）；按权重混入借还写负载（POST /borrow → POST /return 成对，读:写 = 80:20）。"),
+         "（认证路径固有行为）；按权重混入借书→续借→还书写负载（POST /borrow → 成功后 POST /renew → "
+         "无论续借成败都 POST /return，读:写 = 80:20）。"),
         ("预检（登录与各接口探活）不计入负载统计；",
-         "预检（登录、各接口探活与写负载借还探针）不计入负载统计；"),
+         "预检（登录、各接口探活与写负载借→续借→还探针）不计入负载统计；"),
         ("本版本未实现写负载与 firstscreen（首屏 FCP/LCP）。",
          "firstscreen（首屏 FCP/LCP）尚未实现。"),
     ]
@@ -540,11 +575,12 @@ def print_plan(args, base_url, duration_s, concurrency, out_dir, data_profile_de
     print("并发         : %d" % concurrency)
     print("时长         : %s（%.1fs）" % (args.duration or PROFILE_DEFAULTS[args.profile]["duration"], duration_s))
     if args.writes:
-        print("写操作       : 启用（读:写 = 80:20（8:2）；写负载 = POST /borrow → 成功后 POST /return 成对，账号 librarian01）")
+        print("写操作       : 启用（读:写 = 80:20（8:2）；写负载 = POST /borrow → 成功后 POST /renew → "
+              "无论续借成败都 POST /return 三步任务，账号 librarian01）")
         print("写负载数据   : 需要 seed_perf.py --profile M/L 造数产物（perf_reader_0001.. 读者 + 书名含「性能测试」且 stock>0 的图书）")
-        print("写负载副作用 : 会写 operation_log / borrow_record（借还成对后读者在借数回 0，book.borrow_count 累计 +1）；"
+        print("写负载副作用 : 会写 operation_log / borrow_record（借书→续借→还书后读者在借数回 0，book.borrow_count 累计 +1，续借次数=1）；"
               "仅用于专用库 library_db_perf / *_perf，请勿对演示库运行")
-        print("写负载预检   : 运行时先做 1 次真实「借→还」探针（不计入负载统计；会多 1 条已归还借阅记录与 BORROW/RETURN 日志）")
+        print("写负载预检   : 运行时先做 1 次真实「借→续借→还」探针（不计入负载统计；会多 1 条已归还借阅记录与 BORROW/RENEW/RETURN 日志）")
     else:
         print("写操作       : 无（全部只读接口；仅登录取令牌）")
     print("周期重新登录 : 每 %.0fs（账号：%s）" % (args.relogin_interval, ", ".join(sorted(ACCOUNTS))))
@@ -553,12 +589,13 @@ def print_plan(args, base_url, duration_s, concurrency, out_dir, data_profile_de
     print("数据档       : %s" % data_profile_desc)
     print("输出目录     : %s" % out_dir)
     if args.writes:
-        print("接口计划（读:写 = 80:20，权重合计 100；读接口 24/12/20/12/12 合计 80 + 写负载成对任务权重 20；"
-              "POST /borrow 与 POST /return 各标权重 10 仅用于报告展示）：")
+        print("接口计划（读:写 = 80:20，权重合计 100；读接口 24/12/20/12/12 合计 80 + 写负载三步任务权重 20；"
+              "POST /borrow / POST /renew / POST /return 展示权重 7/6/7 仅用于报告展示）：")
         for e in endpoints_for(True):
             if e.get("write"):
-                print("  [权重 %2d] %-4s %s  账号=%s  （写负载·成对：POST /borrow 成功才 POST /return）" % (
-                    e["weight"], e["method"], e["path"], e["account"]))
+                print("  [权重 %2d] %-4s %s  账号=%s  （写负载·三步：POST /borrow 成功才 POST /renew，"
+                      "无论续借成败都 POST /return）" % (
+                          e["weight"], e["method"], e["path"], e["account"]))
             else:
                 print("  [权重 %2d] %-4s %s  账号=%s" % (e["weight"], e["method"], e["path"], e["account"]))
         if args.data_profile == "S":
@@ -573,12 +610,12 @@ def print_plan(args, base_url, duration_s, concurrency, out_dir, data_profile_de
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="LibMS 统一性能压测 runner（默认只读负载；--writes 可混入借还成对写负载；"
+        description="LibMS 统一性能压测 runner（默认只读负载；--writes 可混入借书→续借→还书三步写负载；"
                     "light / medium / soak；firstscreen 尚未实现）。",
         epilog="示例：python test/perf/run_perf.py --profile soak --duration 30m "
                "--env-desc \"2C2G (Docker 限额模拟)\"。"
                "默认时长：light=30s、medium=60s、soak=30m；默认并发：light=8、medium=40、soak=20。"
-               "默认只发只读 GET 请求 + 登录，不调用借书/还书/续借等写接口；"
+               "默认只发只读 GET 请求 + 登录，不调用借书/续借/还书等写接口；"
                "登录成功会由后端写一条 LOGIN 审计日志。firstscreen（首屏 FCP/LCP）尚未实现。"
                "--writes 默认关，仅用于专用 perf 库（library_db_perf / *_perf），会写 operation_log/borrow_record。")
     parser.add_argument("--profile", choices=["light", "medium", "soak", "firstscreen"], default="light",
@@ -599,8 +636,9 @@ def main(argv=None):
     parser.add_argument("--relogin-interval", type=float, default=DEFAULT_RELOGIN_INTERVAL_S,
                         help="周期重新登录间隔秒数（默认 %.0f）" % DEFAULT_RELOGIN_INTERVAL_S)
     parser.add_argument("--writes", action="store_true",
-                        help="启用写负载（默认关）：按权重混入「借书+还书」成对写请求（读:写 = 80:20，"
-                             "POST /borrow 成功才 POST /return）；需 seed_perf.py --profile M/L 造数产物"
+                        help="启用写负载（默认关）：按权重混入「借书→续借→还书」三步写请求（读:写 = 80:20，"
+                             "写任务权重 20；POST /borrow 成功才 POST /renew，无论续借成败都 POST /return）；"
+                             "需 seed_perf.py --profile M/L 造数产物"
                              "（perf 读者 + 书名含「性能测试」的可借图书）；会写 operation_log/borrow_record，"
                              "仅用于专用库（library_db_perf / *_perf），请勿对演示库运行")
     parser.add_argument("--dry-run", action="store_true",
@@ -671,7 +709,7 @@ def main(argv=None):
                 return 2
         print("[预检] %d 个只读接口探活通过（预检请求不计入负载统计）" % len(ENDPOINTS))
 
-        # 写负载预检（--writes）：perf 读者 + 可借 perf 图书 + 一次真实「借→还」探针（不计入 Stats）
+        # 写负载预检（--writes）：perf 读者 + 可借 perf 图书 + 一次真实「借→续借→还」探针（不计入 Stats）
         write_reader_ids, write_book_pool = [], []
         if writes_enabled:
             tok_lib = tokens.token_for("librarian01")
@@ -688,8 +726,8 @@ def main(argv=None):
                 print("[预检失败] %s" % probe_err)
                 return 2
             print("[预检] 写负载就绪：%d 个可借 perf 读者（每 worker 固定 1 个，对应 %d 并发）、%d 本可借 perf 图书；"
-                  "借还探针通过（真实写入并归还 1 条借阅记录，产生 BORROW/RETURN 操作日志各 1 条；"
-                  "探针不计入负载统计）" % (len(write_reader_ids), concurrency, len(write_book_pool)))
+                  "借→续借→还探针通过（会写库，仅专用库；真实写入并归还 1 条借阅记录，产生 BORROW/RENEW/RETURN "
+                  "操作日志各 1 条；探针不计入负载统计）" % (len(write_reader_ids), concurrency, len(write_book_pool)))
 
         env = PC.collect_env(args.env_desc)
         os.makedirs(out_dir, exist_ok=True)
@@ -699,8 +737,9 @@ def main(argv=None):
                 f.write("*\n")
 
         if writes_enabled:
-            print("[警告] --writes 已启用：读:写 = 80:20，写负载 = POST /borrow → POST /return 成对；"
-                  "将写入 operation_log / borrow_record（仅限专用 perf 库，请勿对演示库运行）")
+            print("[警告] --writes 已启用：读:写 = 80:20，写负载 = POST /borrow → 成功后 POST /renew → "
+                  "无论续借成败都 POST /return 三步任务；将写入 operation_log / borrow_record"
+                  "（仅限专用 perf 库，请勿对演示库运行）")
         print("=" * 72)
         print("LibMS 性能压测：profile=%s 并发=%d 时长=%.0fs 后端=%s" % (
             args.profile, concurrency, duration_s, base_url))
@@ -762,11 +801,12 @@ def main(argv=None):
             notes = [
                 "只记录本次运行的实际观测值，不是任意环境的性能承诺；口径见 docs/22_性能口径与压测指南.md",
                 "延迟分位数仅统计成功请求（HTTP 2xx 且 JSON code==200），最近秩法",
-                "读接口 + 借还写负载（读:写 = 80:20 按任务选择权重；写负载为 POST /borrow → 成功后 POST /return 成对，"
-                "借书失败不还书；还书失败重试 1 次补偿，重试仍失败记为 write_compensation_failed）",
+                "读接口 + 借书→续借→还书写负载（读:写 = 80:20 按任务选择权重；写任务为 POST /borrow → 成功后 POST /renew → "
+                "无论续借成败都 POST /return；借书失败不续借不还书；续借失败不重试且仍继续还书；"
+                "还书失败重试 1 次补偿，重试仍失败记为 write_compensation_failed）",
                 "写负载仅用于专用库（library_db_perf / *_perf），会产生 operation_log/借阅记录写入"
-                "（借还成对后读者在借数回 0，book.borrow_count 累计 +1），请勿对演示库运行",
-                "写负载预检含 1 次真实借还探针（写入并归还 1 条借阅记录；不计入负载统计）",
+                "（借书→续借→还书后读者在借数回 0，book.borrow_count 累计 +1，续借次数=1），请勿对演示库运行",
+                "写负载预检含 1 次真实「借→续借→还」探针（写入并归还 1 条借阅记录；不计入负载统计）",
                 "firstscreen（首屏 FCP/LCP）尚未实现，本报告不含首屏数字",
             ]
         else:
@@ -805,9 +845,12 @@ def main(argv=None):
         }
         if writes_enabled:
             report["params"].update({
-                "write_ratio": "80:20（读:写，按任务选择权重；读接口 24/12/20/12/12 合计 80 + 写负载成对任务权重 20）",
-                "write_mode": "borrow+return 成对：POST /borrow 成功并拿到 data.id 才 POST /return；"
-                              "借书失败不还书；还书失败重试 1 次补偿，仍失败记 write_compensation_failed",
+                "write_ratio": "80:20（读:写，按任务选择权重；读接口 24/12/20/12/12 合计 80 + 写负载三步任务权重 20）",
+                "write_mode": "borrow→renew→return 三步：POST /borrow 成功并拿到 data.id 才 POST /renew"
+                              "（librarian01 代办）；无论续借成功或失败都继续 POST /return；"
+                              "借书失败不续借不还书；续借失败不重试并计 POST /renew 错误；"
+                              "还书失败重试 1 次补偿，仍失败记 write_compensation_failed",
+                "write_steps": ["POST /borrow", "POST /renew", "POST /return"],
                 "write_pair_weight": WRITE_PAIR_WEIGHT,
                 "write_account": "librarian01",
                 "write_reader_count": len(write_reader_ids),
@@ -838,9 +881,13 @@ def main(argv=None):
                 d["p95_delta_ms"], d["avg_delta_ms"], d["throughput_delta_rps"]))
         if writes_enabled:
             wb = result["by_endpoint"].get("POST /borrow", {})
+            wn = result["by_endpoint"].get("POST /renew", {})
             wr = result["by_endpoint"].get("POST /return", {})
-            print("写负载：POST /borrow 成功 %d/%d；POST /return 成功 %d/%d（含补偿重试；读:写 = 80:20）" % (
-                wb.get("success", 0), wb.get("total", 0), wr.get("success", 0), wr.get("total", 0)))
+            print("写负载（借书→续借→还书）：POST /borrow 成功 %d/%d；POST /renew 成功 %d/%d；"
+                  "POST /return 成功 %d/%d（含补偿重试；读:写 = 80:20；仅专用 perf 库）" % (
+                      wb.get("success", 0), wb.get("total", 0),
+                      wn.get("success", 0), wn.get("total", 0),
+                      wr.get("success", 0), wr.get("total", 0)))
         print("报告：%s" % md_path)
         print("数据：%s" % json_path)
         return 0
