@@ -28,6 +28,7 @@ import com.library.utils.SqlLikeUtils;
 import com.library.utils.UserContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -130,8 +131,12 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void update(UserDTO dto) {
+        // 锁序：管理员集合（sys_user 子集，按 id 升序）-> 目标用户行 ->（需要时）预约行。
+        // 先锁全部管理员行，把管理员降级/删除/冻结等写操作串行化，最后可用管理员护栏并发安全；
+        // READ COMMITTED 保证锁后普通读（管理员计数/角色/预约等）看到最新已提交值。
+        sysUserMapper.lockAdminsForUpdate();
         // 先锁用户行，再做"在借/角色"守卫：与 delete() 同口径，
         // 关闭"守卫读到无在借 → 并发借书提交 → 改角色得手"的 check-then-act 窗口。
         sysUserMapper.lockByIdForUpdate(dto.getId());
@@ -146,12 +151,15 @@ public class UserServiceImpl implements UserService {
                 && !RoleConstant.READER.equals(dto.getRole())) {
             throw new BusinessException("角色不合法");
         }
-        // 护栏：将当前唯一的一名系统管理员改出 ADMIN 角色，会导致系统失去管理员
-        if (RoleConstant.ADMIN.equals(exist.getRole()) && !RoleConstant.ADMIN.equals(dto.getRole())) {
-            Long adminCount = sysUserMapper.selectCount(
-                    new LambdaQueryWrapper<SysUser>().eq(SysUser::getRole, RoleConstant.ADMIN));
-            if (adminCount != null && adminCount <= 1) {
-                throw new BusinessException("系统至少需要一名系统管理员");
+        // 护栏：启用中的系统管理员被改出 ADMIN 角色时，操作后必须仍有至少一名可用（status=1）管理员；
+        // 已在事务开头锁定全部管理员行，RC 下当前计数不会被并发互降/互冻/互删绕过。
+        if (RoleConstant.ADMIN.equals(exist.getRole()) && !RoleConstant.ADMIN.equals(dto.getRole())
+                && Integer.valueOf(1).equals(exist.getStatus())) {
+            Long activeAdmins = sysUserMapper.selectCount(new LambdaQueryWrapper<SysUser>()
+                    .eq(SysUser::getRole, RoleConstant.ADMIN)
+                    .eq(SysUser::getStatus, 1));
+            if (activeAdmins != null && activeAdmins <= 1) {
+                throw new BusinessException("系统至少需要一名可用的系统管理员");
             }
         }
         // 护栏：存在在借图书的读者不得调整角色（改出 READER 后将失去“我的借阅”自助入口，且 borrowed_count/reader_no 残留）
@@ -206,26 +214,42 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void toggleStatus(Long id) {
         // 护栏：禁止冻结当前登录账号——冻结后该账号令牌立即失效且无人能解冻（与 delete 的自伤防护口径一致）
         if (UserContext.getUserId() != null && UserContext.getUserId().equals(id)) {
             throw new BusinessException("不能冻结当前登录账号");
         }
-        // 先读取原状态：条件更新是"翻转"语义，留痕需要知道翻转后的结果态（冻结/启用）与目标账号，
-        // 否则日志只能记录"切换了状态"，无法回答到底冻结还是启用
-        SysUser exist = sysUserMapper.selectById(id);
+        // 锁序：管理员集合（按 id 升序）-> 目标用户行 ->（需要时）预约行。
+        // 先锁全部管理员行串行化管理员的冻结/降级/删除，保证最后可用管理员护栏并发安全；
+        // 再对目标用户行当前读加锁（READ COMMITTED）：既串行化同一用户的并发翻转，也让后续
+        // cancelActiveByUser 的普通读看到并发 reserve 已提交的有效预约，避免旧快照漏取消。
+        sysUserMapper.lockAdminsForUpdate();
+        SysUser exist = sysUserMapper.selectByIdForUpdate(id);
         if (exist == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "用户不存在");
         }
-        // 条件更新：只翻转 status，禁止整行回写，避免覆盖并发借书更新的 borrowed_count 等字段
+        int targetStatus = 1 - exist.getStatus();
+        // 最后可用管理员保护：即将冻结一名启用中的管理员且当前可用管理员数 <= 1 时拒绝
+        if (RoleConstant.ADMIN.equals(exist.getRole()) && Integer.valueOf(1).equals(exist.getStatus())) {
+            Long activeAdmins = sysUserMapper.selectCount(new LambdaQueryWrapper<SysUser>()
+                    .eq(SysUser::getRole, RoleConstant.ADMIN)
+                    .eq(SysUser::getStatus, 1));
+            if (activeAdmins != null && activeAdmins <= 1) {
+                throw new BusinessException("系统至少需要一名可用的系统管理员");
+            }
+        }
+        // 在行锁保护下明确赋值（保留原状态 CAS 作为双保险），禁止整行回写，避免覆盖并发借书更新的 borrowed_count 等字段
         int rows = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, id)
-                .setSql("status = 1 - status"));
+                .eq(SysUser::getStatus, exist.getStatus())
+                .set(SysUser::getStatus, targetStatus));
         if (rows == 0) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "用户不存在");
         }
-        // 冻结后无法借书，保留"待取"预约会白占队首 7 天：立即取消并顺延
+        // 冻结后无法借书，保留"待取"预约会白占队首 7 天：立即取消并顺延。
+        // 当前事务为 READ COMMITTED 且已持目标用户行锁：并发 reserve 会在用户行锁处等待并在冻结提交后拒绝；
+        // 已提交的并发预约在本事务的语句级新快照下可见，不会被漏取消。
         if (Integer.valueOf(1).equals(exist.getStatus())) {
             reservationService.cancelActiveByUser(id);
         }
@@ -249,16 +273,34 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void delete(Long id) {
         // 防止误删自己：删除后当前令牌对应的账号立即失效，且系统可能失去最后一个管理员
         if (UserContext.getUserId() != null && UserContext.getUserId().equals(id)) {
             throw new BusinessException("不能删除当前登录账号");
         }
+        // 锁序：管理员集合（按 id 升序）-> 目标用户行 ->（需要时）预约行。
+        // 先锁全部管理员行，串行化管理员的删除/降级/冻结，保证最后可用管理员护栏并发安全；
+        // READ COMMITTED 让持锁后的管理员计数等普通读看到最新已提交值。
+        sysUserMapper.lockAdminsForUpdate();
         // 先对用户行加锁再执行护栏读取：借书事务的 UPDATE sys_user（borrowed_count+1）持有同一行 X 锁，
         // 二者互斥。否则并发借书可在"查到无在借"与"逻辑删除"之间提交，删除得手后仍存在在借记录，
         // 还书时 borrowed_count 的更新会被 deleted=0 过滤掉，计数永久漂移（巡检 R2 事后才报）。
         sysUserMapper.lockByIdForUpdate(id);
+        SysUser exist = sysUserMapper.selectByIdForUpdate(id);
+        if (exist == null) {
+            throw new BusinessException("用户不存在");
+        }
+        // 最后可用管理员保护：删除启用中的管理员且当前可用管理员数 <= 1 时拒绝；
+        // 删除冻结中的管理员不减少可用管理员数，允许（仍走下方在借/欠费/预约校验）。
+        if (RoleConstant.ADMIN.equals(exist.getRole()) && Integer.valueOf(1).equals(exist.getStatus())) {
+            Long activeAdmins = sysUserMapper.selectCount(new LambdaQueryWrapper<SysUser>()
+                    .eq(SysUser::getRole, RoleConstant.ADMIN)
+                    .eq(SysUser::getStatus, 1));
+            if (activeAdmins != null && activeAdmins <= 1) {
+                throw new BusinessException("系统至少需要一名可用的系统管理员");
+            }
+        }
         // 业务护栏（docs/04 §五.4）：存在在借记录或未缴罚金的用户禁止删除，
         // 否则其在借图书无法再经页面归还、库存与罚金将长期悬挂
         Long borrowing = borrowRecordMapper.selectCount(new LambdaQueryWrapper<BorrowRecord>()
