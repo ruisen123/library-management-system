@@ -1,5 +1,6 @@
 package com.library.dto;
 
+import com.alibaba.excel.annotation.ExcelIgnore;
 import com.alibaba.excel.annotation.ExcelProperty;
 import lombok.Data;
 
@@ -46,4 +47,8 @@ public class BookImportRow {
 
     @ExcelProperty(value = "简介", index = 10)
     private String description;
+
+    /** Excel 真实行号（1 起始，含表头行）；仅解析时回填，不参与模板读写 */
+    @ExcelIgnore
+    private Integer rowNo;
 }

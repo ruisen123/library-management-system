@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -73,6 +74,7 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void add(UserDTO dto) {
+        validateValidUntilRange(dto.getValidUntil());
         // 登录名与登录入口同口径规范化：登录端先 trim 再按登录名查询，
         // 新增时若原样入库带空白登录名，唯一性检查与登录查询会不一致且账号无法登录
         String username = StrUtil.trim(dto.getUsername());
@@ -151,6 +153,7 @@ public class UserServiceImpl implements UserService {
         if (exist == null) {
             throw new BusinessException(ResultCode.NOT_FOUND.getCode(), "用户不存在");
         }
+        validateValidUntilRange(dto.getValidUntil());
         // 角色合法性校验（与新增口径一致，防止绕过前端写入非法角色）
         if (!RoleConstant.ADMIN.equals(dto.getRole())
                 && !RoleConstant.LIBRARIAN.equals(dto.getRole())
@@ -219,6 +222,14 @@ public class UserServiceImpl implements UserService {
         operationLogService.record("USER_UPDATE", "编辑用户ID " + dto.getId() + "（角色→" + dto.getRole()
                 + "，可借上限→" + (dto.getBorrowLimit() == null ? ruleProperties.getMaxBorrow() : dto.getBorrowLimit())
                 + "，最大欠费→" + (dto.getMaxUnpaid() == null ? "0.00" : dto.getMaxUnpaid().toPlainString()) + "）");
+    }
+
+    /** 借阅证有效期年份范围校验：MySQL DATE 支持 1000-01-01 至 9999-12-31，允许过去/未来日期 */
+    private void validateValidUntilRange(LocalDate validUntil) {
+        if (validUntil != null && (validUntil.getYear() < 1000 || validUntil.getYear() > 9999)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(),
+                    "借阅证有效期需在 1000-01-01 至 9999-12-31 之间");
+        }
     }
 
     @Override

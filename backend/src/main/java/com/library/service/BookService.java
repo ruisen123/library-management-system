@@ -30,4 +30,16 @@ public interface BookService {
 
     /** Excel 批量导入：逐行校验，合法行入库、失败行返回明细 */
     BookImportResultVO importBooks(List<BookImportRow> rows);
+
+    /**
+     * Excel 批量导入：并入读取阶段的行级错误（如单元格数值格式转换失败）。
+     * parseErrors 为已格式化的错误文案（"第 N 行：..."），其条数按 parseErrors 大小计入总数。
+     */
+    BookImportResultVO importBooks(List<BookImportRow> rows, List<String> parseErrors);
+
+    /**
+     * Excel 批量导入：并入读取阶段的行级错误，并显式指定解析期错误总数。
+     * parseErrors 可能因条数上限被截断，parseErrorTotal 用于保持 total/failed 统计与“其余 N 条已省略”口径准确。
+     */
+    BookImportResultVO importBooks(List<BookImportRow> rows, List<String> parseErrors, int parseErrorTotal);
 }

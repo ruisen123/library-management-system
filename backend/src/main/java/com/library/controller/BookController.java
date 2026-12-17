@@ -3,7 +3,9 @@ package com.library.controller;
 import com.alibaba.excel.EasyExcel;
 import com.alibaba.excel.ExcelWriter;
 import com.alibaba.excel.context.AnalysisContext;
+import com.alibaba.excel.exception.ExcelDataConvertException;
 import com.alibaba.excel.read.listener.ReadListener;
+import com.alibaba.excel.support.ExcelTypeEnum;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.library.annotation.RequireRole;
 import com.library.common.Result;
@@ -165,21 +167,26 @@ public class BookController {
         // 5MB 的 xlsx 会先全量 materialize 再被拒；改为监听器逐行收集，超出上限立即置 hasNext=false，
         // EasyExcel 随即结束读取，不再为超限文件建满对象（详见 BookImportRowListener 注释）。
         BookImportRowListener listener = new BookImportRowListener(MAX_IMPORT_ROWS);
+        // 按已校验的扩展名显式指定解析类型：否则 EasyExcel 会按魔数识别，非 Excel 的文本/随机字节会被当成 CSV
+        // 读出空表，错误提示变成「未读取到数据行」而非「Excel 解析失败」，与损坏文件统一口径不一致
+        ExcelTypeEnum excelType = fileName.endsWith(".xls") ? ExcelTypeEnum.XLS : ExcelTypeEnum.XLSX;
         try {
-            EasyExcel.read(file.getInputStream(), BookImportRow.class, listener).sheet().doRead();
+            EasyExcel.read(file.getInputStream(), BookImportRow.class, listener)
+                    .excelType(excelType).sheet().doRead();
         } catch (Exception e) {
             log.warn("图书导入 Excel 解析失败：{}", e.getMessage());
             throw new BusinessException("Excel 解析失败，请使用系统模板并检查文件格式");
         }
         List<BookImportRow> rows = listener.getRows();
+        List<String> parseErrors = listener.getParseErrors();
         if (listener.isOverLimit()) {
             throw new BusinessException(ResultCode.PARAM_ERROR.getCode(),
                     "单次最多导入 " + MAX_IMPORT_ROWS + " 行，请拆分文件");
         }
-        if (rows.isEmpty()) {
+        if (rows.isEmpty() && parseErrors.isEmpty()) {
             throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "未读取到数据行，请检查文件内容");
         }
-        BookImportResultVO result = bookService.importBooks(rows);
+        BookImportResultVO result = bookService.importBooks(rows, parseErrors, listener.getParseErrorCount());
         return Result.ok("导入完成：成功 " + result.getSuccess() + " 本，失败 "
                 + result.getFailed() + " 行", result);
     }
@@ -220,18 +227,30 @@ public class BookController {
     }
 
     /**
-     * 图书导入行监听器（2026-10-24 审计修复）
+     * 图书导入行监听器
      *
-     * 只做两件事：逐行收集、超过上限立即让 hasNext 返回 false。
+     * 逐行收集并记录 Excel 真实行号；超过上限立即让 hasNext 返回 false。
      * hasNext=false 是 EasyExcel 3.3.4 的官方提前终止钩子：DefaultAnalysisEventProcessor 会抛出
      * ExcelAnalysisStopException，ExcelAnalyserImpl.analysis() 捕获后静默结束读取
      * （ReadListener#hasNext javadoc："You can stop the read by returning false"）。
      * 因此超限文件最多只建 maxRows+1 个业务对象，下游提示文案与原先"读完再拒"完全一致。
+     *
+     * 单元格类型转换失败（ExcelDataConvertException）在 onException 中转为行级错误：
+     * EasyExcel 的 DefaultAnalysisEventProcessor.dealData 捕获 listener 异常后会遍历调用所有 listener 的
+     * onException，内建 ModelBuildEventListener 默认忽略异常；只要本监听器不再抛出，当前行中止而后续行继续读取。
+     * 非转换异常继续抛出，保持损坏文件/格式错误文件整体拒绝的原有行为。
      */
     static final class BookImportRowListener implements ReadListener<BookImportRow> {
 
+        private static final int MAX_PARSE_ERRORS = 100;
+        private static final List<String> IMPORT_COLUMNS = List.of(
+                "ISBN", "书名", "作者", "分类", "出版社", "出版日期",
+                "定价", "总册数", "可借册数", "馆藏位置", "简介");
+
         private final int maxRows;
         private final List<BookImportRow> rows = new ArrayList<>();
+        private final List<String> parseErrors = new ArrayList<>();
+        private int parseErrorCount;
         private boolean overLimit;
 
         BookImportRowListener(int maxRows) {
@@ -245,7 +264,39 @@ public class BookController {
                 overLimit = true;
                 return;
             }
+            // 行索引从 0 开始且空行不回调 invoke，取 EasyExcel 的真实行索引换算为 1 起始行号（表头为第 1 行）
+            data.setRowNo(context.readRowHolder().getRowIndex() + 1);
             rows.add(data);
+        }
+
+        @Override
+        public void onException(Exception exception, AnalysisContext context) throws Exception {
+            if (!(exception instanceof ExcelDataConvertException convertException)) {
+                throw exception;
+            }
+            parseErrorCount++;
+            if (parseErrors.size() >= MAX_PARSE_ERRORS) {
+                return;
+            }
+            int rowNo = resolveRowNo(convertException, context);
+            Integer columnIndex = convertException.getColumnIndex();
+            String columnLabel;
+            if (columnIndex != null && columnIndex >= 0 && columnIndex < IMPORT_COLUMNS.size()) {
+                columnLabel = "列「" + IMPORT_COLUMNS.get(columnIndex) + "」";
+            } else if (columnIndex != null) {
+                columnLabel = "第 " + (columnIndex + 1) + " 列";
+            } else {
+                columnLabel = "单元格";
+            }
+            parseErrors.add("第 " + rowNo + " 行：" + columnLabel + "数值格式不正确，请填写数字");
+        }
+
+        private int resolveRowNo(ExcelDataConvertException exception, AnalysisContext context) {
+            Integer rowIndex = context.readRowHolder() == null ? null : context.readRowHolder().getRowIndex();
+            if (rowIndex == null) {
+                rowIndex = exception.getRowIndex();
+            }
+            return rowIndex == null ? 0 : rowIndex + 1;
         }
 
         @Override
@@ -260,6 +311,14 @@ public class BookController {
 
         List<BookImportRow> getRows() {
             return rows;
+        }
+
+        List<String> getParseErrors() {
+            return parseErrors;
+        }
+
+        int getParseErrorCount() {
+            return parseErrorCount;
         }
 
         boolean isOverLimit() {
