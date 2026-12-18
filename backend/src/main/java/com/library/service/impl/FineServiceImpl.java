@@ -19,6 +19,7 @@ import com.library.mapper.FineRecordMapper;
 import com.library.mapper.SysUserMapper;
 import com.library.service.FineService;
 import com.library.service.OperationLogService;
+import com.library.stats.BorrowStatsTracker;
 import com.library.utils.UserContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +47,7 @@ public class FineServiceImpl implements FineService {
     private final SysUserMapper sysUserMapper;
     private final OperationLogService operationLogService;
     private final ApplicationEventPublisher eventPublisher;
+    private final BorrowStatsTracker borrowStatsTracker;
 
     @Override
     public IPage<FineRecord> page(int page, int size, Integer status, Long userId) {
@@ -117,6 +119,8 @@ public class FineServiceImpl implements FineService {
         if (rows == 0) {
             throw new BusinessException("该记录已处理，请刷新后重试");
         }
+        // 写穿统计：提交后在借-1、已赔偿+1，不改 todayReturn/total/当月（后续步骤抛异常回滚则不计）
+        borrowStatsTracker.trackCompensate(record.getId());
         // 读者在借数 -1；库存不恢复（破损/遗失，docs/03 约定）
         int userRows = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, record.getUserId())
