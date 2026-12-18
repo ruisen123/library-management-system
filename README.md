@@ -122,7 +122,7 @@ npm run lint:check
 npm run test:unit        # Vitest
 npm run build
 
-# 后端测试（145 项：纯逻辑 + 集成；集成测试用独立库 library_db_junit，不碰 library_db）
+# 后端测试（164 项：纯逻辑 + 集成；集成测试用独立库 library_db_junit，不碰 library_db）
 cd backend
 mvn -B test
 
@@ -136,7 +136,7 @@ LIBMS_TEST_DB=library_db_test PYTHONIOENCODING=utf-8 python test/run_all.py --br
 ## 性能与容量
 
 - 当前版本是**单实例**：限流（注册 5 次/60 分钟·IP、全站 200 次/60 分钟）、令牌黑名单、预约过期扫描互斥、统计计数都在进程内存里；不支持多实例共享。
-- 统计计数（`/stats/overview` 的 onBorrow / todayBorrow / todayReturn、`/stats/trend`、`/borrow-records` 无筛选与仅状态筛选的总数）由进程内精确计数器维护（单实例；启动/重启时从数据库全量重建；应用外直接改库后最多约 30 秒对账生效）。
+- 统计计数（`/stats/overview` 的 onBorrow / todayBorrow / todayReturn、`/stats/trend`、`/borrow-records` 无筛选与仅状态筛选的总数）由进程内精确计数器维护（单实例；启动/重启时从数据库全量重建；应用外直接 INSERT 或库重置在最迟下一次读或下一轮对账（约 30 秒内）重建；不改变 `MAX(id)` 的外部 UPDATE/DELETE 只在无写入流量时的空闲全量对账周期收敛（默认约 60 秒，持续写入期间延后））。
 - 最低配置、负载模型、指标、实测结果与“怎么在你自己的机器上复跑压测”见 **[docs/22_性能口径与压测指南.md](docs/22_性能口径与压测指南.md)**：2026-12-17 多轮实测（详见 §8）——
   - **只读负载**（Docker 限额模拟 2C2G / 2C4G / 4C8G + 开发机 C 参照，M 档数据）：三档轻载 p95 70.9–107.7 ms、0 错误；4C8G 中载（40 并发）p95 292.8 ms 达标，2C4G 30 并发 494.2 ms 达标、40 并发 503.9 ms 略超 500 ms 线；开发机 C 30 分钟**只读** soak p95 62.0 ms、0 错误。**L 档**（开发机 C 参照：20000 书 / 5000 读者 / 100000 借阅 / 500000 日志）：巡检 3 次 359–389 ms（≤10 s 达标）；只读 light p95 86.9 ms / medium（40 并发）p95 253.3 ms。
   - **写负载**（`run_perf.py --writes`，读:写 80:20）：开发机 C M 档「借书→续借→还书」40 并发 60 s：`POST /borrow` p95 45.6 ms、`POST /renew` p95 43.7 ms、`POST /return` p95 45.3 ms，0 错误（53843 请求，895 req/s）。**限额档写负载**（三档，`--writes` 借还续；M 档）：light/medium 写接口 p95 全部在线内（≤300 / ≤800 ms 草案；6 次 52,577 请求 0 错误），但 2C2G/2C4G 40 并发下 `/stats/overview` p95 614.7 / 604.0 ms 超 500 ms 线（4C8G 全部在线内）。**预约→取消写负载**（开发机 C，L 档）：修复前 9,057 请求中 1 次预约跨书死锁（503），修复（普通读 MAX + 写事务 READ COMMITTED + 5 项并发回归）后 62,583 请求 0 错误、3,766 轮预约→取消全部成功。
