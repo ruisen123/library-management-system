@@ -1,5 +1,5 @@
 <template>
-  <!-- 图书封面：三层降级 —— ①cover 字段有值用真图；②按 ISBN 找 public/covers/<isbn>.jpg；③都没有或加载失败则按书名哈希生成渐变书脊 -->
+  <!-- 图书封面：三层降级 —— ①cover 字段有值用真图；②按 ISBN 找内置示例封面 public/covers/<isbn>.jpg（CC0/公有领域底图合成，见 covers/ATTRIBUTION.md）；③都没有或加载失败则按书名哈希生成渐变书脊 -->
   <div class="book-cover" :class="'book-cover--' + size" :style="fallbackStyle">
     <img
       v-if="useImg"
@@ -30,7 +30,7 @@ const emit = defineEmits(['load-error'])
 
 const imgFailed = ref(false)
 
-/** 图片地址：cover 字段优先（支持外部 URL），否则按 ISBN 取本地资源 */
+/** 图片地址：cover 字段优先（支持上传后的 /upload/... 或外链 URL），否则按 ISBN 取内置示例封面 */
 const src = computed(() => {
   const b = props.book || {}
   if (b.cover) return b.cover
@@ -40,9 +40,7 @@ const src = computed(() => {
 
 const useImg = computed(() => !!src.value && !imgFailed.value)
 
-// 换书时重置失败标记（列表复用组件实例时不会重新挂载）
-// 地址或 ISBN 任一变化都要重置失败标记（2026-10-24 修既有缺陷）：
-// 原先只监听 isbn，导致"先填错地址、再改成对的"会一直停在降级封面不重试加载
+// 换书或改地址时重置失败标记（列表复用组件实例时不会重新挂载；"先填错地址、再改成对的"需重试加载）
 watch(
   () => [(props.book && props.book.isbn) || '', (props.book && props.book.cover) || ''],
   () => {

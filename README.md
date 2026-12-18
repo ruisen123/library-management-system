@@ -5,9 +5,7 @@
 
 面向 **中小型图书馆 / 院系资料室 / 单位书屋** 的 B/S 图书借阅管理系统：Spring Boot 3 + Vue 3 + MySQL 8，**一条 `docker compose up` 即可运行**，也可以按文档自行改规则、加页面、加模块。
 
-![操作演示](docs/09_demo/demo-2026-12-08b.gif)
-
-> 完整演示（含登录与读者端，52 秒）：[docs/09_demo/demo-2026-12-08b.webm](docs/09_demo/demo-2026-12-08b.webm)
+> 演示素材（录屏/截图）不在仓库中分发；部署后使用 `admin / 123456` 登录即可直接体验。
 
 ## 适合谁 / 不适合谁
 
@@ -176,8 +174,11 @@ test/         Python 回归套件、浏览器测试、性能脚本、测试夹�
 
 - 本项目源自个人毕业设计，现作为开源项目持续打磨；当前版本见 GitHub Releases。
 - **这是一个个人维护的项目，不承诺长期维护**：不提供 SLA、不保证响应时间、不保证每个 Issue/PR 都会被处理，也不提供商业支持或公共在线演示。是否处理、何时处理由维护者视情况自行决定。
+- **AI 辅助声明**：项目开发过程中使用过 AI 编程助手（辅助编写代码、测试与文档）；所有内容均经作者审阅、实测并对许可合规负责，未复制第三方受版权保护的代码。
 - 使用本软件产生的任何后果由部署/使用方自行承担（详见 [LICENSE](LICENSE) 与 [SECURITY.md](SECURITY.md)）。公开或生产使用前请完成上文的安全事项。
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+- **本项目自有代码、脚本、文档与测试**：MIT，见 [LICENSE](LICENSE)。
+- **第三方依赖与示例素材**：分别适用其各自许可（含 Apache-2.0、MIT、BSD-3-Clause、EPL、MulanPSL-2.0、GPLv2 + FOSS Exception 等），清单与全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `third-party-licenses/`。
+- 仓库内的示例封面（`frontend/public/covers/*.jpg`）是用 CC0/公有领域底图自制的演示图（来源见 [frontend/public/covers/ATTRIBUTION.md](frontend/public/covers/ATTRIBUTION.md)），**不是**出版社真实封面；替换自有封面时请确保有权使用。整个仓库/交付包不应被表述为"单一 MIT"。
