@@ -230,7 +230,7 @@ public class BookController {
      * 图书导入行监听器
      *
      * 逐行收集并记录 Excel 真实行号；超过上限立即让 hasNext 返回 false。
-     * hasNext=false 是 EasyExcel 3.3.4 的官方提前终止钩子：DefaultAnalysisEventProcessor 会抛出
+     * hasNext=false 是 EasyExcel 的官方提前终止钩子：DefaultAnalysisEventProcessor 会抛出
      * ExcelAnalysisStopException，ExcelAnalyserImpl.analysis() 捕获后静默结束读取
      * （ReadListener#hasNext javadoc："You can stop the read by returning false"）。
      * 因此超限文件最多只建 maxRows+1 个业务对象，下游提示文案与原先"读完再拒"完全一致。

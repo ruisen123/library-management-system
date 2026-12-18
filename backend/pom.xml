@@ -8,7 +8,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.2.5</version>
+        <version>3.5.16</version>
         <relativePath/>
     </parent>
 
@@ -22,9 +22,34 @@
         <java.version>21</java.version>
         <mybatis-plus.version>3.5.5</mybatis-plus.version>
         <jjwt.version>0.12.5</jjwt.version>
-        <knife4j.version>4.5.0</knife4j.version>
+        <knife4j.version>5.0.0</knife4j.version>
+        <easyexcel.version>4.0.3</easyexcel.version>
         <hutool.version>5.8.27</hutool.version>
+        <!-- 安全覆盖：Boot 3.5.16 托管版本仍带 OSV 公告，固定在对应已修复版本 -->
+        <tomcat.version>10.1.63</tomcat.version>
+        <jackson-bom.version>2.21.10</jackson-bom.version>
+        <log4j2.version>2.25.6</log4j2.version>
+        <commons-lang3.version>3.18.0</commons-lang3.version>
+        <!-- 保留已验证的 MySQL 驱动基线（8.3.0 无已知 OSV 公告），避免跨大版本行为变化 -->
+        <mysql.version>8.3.0</mysql.version>
+        <poi.version>5.4.0</poi.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- EasyExcel 4.0.3 默认依赖 POI 5.2.5（仍有 OOXML 解析公告），统一覆盖到已修复版本 -->
+            <dependency>
+                <groupId>org.apache.poi</groupId>
+                <artifactId>poi</artifactId>
+                <version>${poi.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.poi</groupId>
+                <artifactId>poi-ooxml</artifactId>
+                <version>${poi.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <!-- Web：提供 Controller 能力，内置 Tomcat -->
@@ -89,7 +114,7 @@
         <dependency>
             <groupId>com.alibaba</groupId>
             <artifactId>easyexcel</artifactId>
-            <version>3.3.4</version>
+            <version>${easyexcel.version}</version>
         </dependency>
 
         <!-- Hutool：工具库（含 BCrypt 密码加密） -->

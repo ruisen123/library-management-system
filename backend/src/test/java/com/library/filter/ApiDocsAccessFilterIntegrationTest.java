@@ -102,8 +102,8 @@ class ApiDocsAccessFilterIntegrationTest {
         assertDocsNotFound("/webjars/jquery/jquery.min.js");
         assertDocsNotFound("/%77ebjars/jquery/jquery.min.js");
         // knife4j-openapi3-ui 依赖内真实存在的资源：修复前其编码变体经 Tomcat 解码后会返回 200
-        assertDocsNotFound("/webjars/js/app.c31badf5.js");
-        assertDocsNotFound("/%77ebjars/js/app.c31badf5.js");
+        assertDocsNotFound("/webjars/knife4j/5/_next/static/chunks/app/doc/page-3dac03f9679cc7d3.js");
+        assertDocsNotFound("/%77ebjars/knife4j/5/_next/static/chunks/app/doc/page-3dac03f9679cc7d3.js");
     }
 
     @Test
