@@ -82,11 +82,12 @@ public class StatsServiceImpl implements StatsService {
 
     @Override
     public Map<String, Object> trend() {
-        // 12 个月窗口起点由 Java 计算（与 overview 的 LocalDate.now() 同源），统一业务日期基准
+        // 12 个月窗口起点由 Java 计算（与 overview 的 LocalDate.now() 同源），统一业务日期基准；
+        // 传给 SQL 的是月份字符串（YYYY-MM），走 borrow_month 生成列索引
         LocalDate windowStart = LocalDate.now().minusMonths(11).withDayOfMonth(1);
         // SQL 层按月聚合，Java 只负责补齐 12 个月的缺口
         Map<String, Long> monthCount = new HashMap<>();
-        for (Map<String, Object> row : statsMapper.selectBorrowTrend(windowStart)) {
+        for (Map<String, Object> row : statsMapper.selectBorrowTrend(YearMonth.from(windowStart).toString())) {
             String month = String.valueOf(row.get("month"));
             Object cnt = row.get("cnt");
             monthCount.put(month, cnt == null ? 0L : ((Number) cnt).longValue());
