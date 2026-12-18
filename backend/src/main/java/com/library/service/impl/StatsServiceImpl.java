@@ -23,6 +23,7 @@ import com.library.mapper.ReservationMapper;
 import com.library.mapper.StatsMapper;
 import com.library.mapper.SysUserMapper;
 import com.library.service.StatsService;
+import com.library.stats.BorrowStatsProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -56,6 +57,7 @@ public class StatsServiceImpl implements StatsService {
     private final PublisherMapper publisherMapper;
     private final FineRecordMapper fineRecordMapper;
     private final ReservationMapper reservationMapper;
+    private final BorrowStatsProvider borrowStatsProvider;
 
     private static final int MAX_EXPORT_DETAIL_ROWS = 20000;
     private static final int MAX_EXPORT_DAYS = 366;
@@ -64,35 +66,22 @@ public class StatsServiceImpl implements StatsService {
     @Override
     public Map<String, Object> overview() {
         Map<String, Object> data = new HashMap<>();
-        LocalDate today = LocalDate.now();
+        // 写穿计数器 O(1) 读取：onBorrow / todayBorrow / todayReturn 不再对 borrow_record 做 COUNT
         data.put("bookKinds", bookMapper.selectCount(null));
         data.put("totalStock", statsMapper.sumTotalStock());
-        data.put("onBorrow", borrowRecordMapper.selectCount(
-                new LambdaQueryWrapper<BorrowRecord>().eq(BorrowRecord::getStatus, BorrowStatusConstant.BORROWING)));
+        data.put("onBorrow", borrowStatsProvider.onBorrow());
         data.put("readerCount", sysUserMapper.selectCount(
                 new LambdaQueryWrapper<SysUser>().eq(SysUser::getRole, RoleConstant.READER)));
-        data.put("todayBorrow", borrowRecordMapper.selectCount(
-                new LambdaQueryWrapper<BorrowRecord>().eq(BorrowRecord::getBorrowDate, today)));
-        data.put("todayReturn", borrowRecordMapper.selectCount(
-                new LambdaQueryWrapper<BorrowRecord>()
-                        .eq(BorrowRecord::getStatus, BorrowStatusConstant.RETURNED)
-                        .eq(BorrowRecord::getReturnDate, today)));
+        data.put("todayBorrow", borrowStatsProvider.todayBorrow());
+        data.put("todayReturn", borrowStatsProvider.todayReturn());
         return data;
     }
 
     @Override
     public Map<String, Object> trend() {
-        // 12 个月窗口起点由 Java 计算（与 overview 的 LocalDate.now() 同源），统一业务日期基准；
-        // 传给 SQL 的是月份字符串（YYYY-MM），走 borrow_month 生成列索引
-        LocalDate windowStart = LocalDate.now().minusMonths(11).withDayOfMonth(1);
-        // SQL 层按月聚合，Java 只负责补齐 12 个月的缺口
-        Map<String, Long> monthCount = new HashMap<>();
-        for (Map<String, Object> row : statsMapper.selectBorrowTrend(YearMonth.from(windowStart).toString())) {
-            String month = String.valueOf(row.get("month"));
-            Object cnt = row.get("cnt");
-            monthCount.put(month, cnt == null ? 0L : ((Number) cnt).longValue());
-        }
-        YearMonth cursor = YearMonth.now().minusMonths(11);
+        // 12 个月窗口仍由 Java 计算（与 tracker 的 Clock 同源），月份标签不变；按月计数改走写穿计数器
+        YearMonth cursor = YearMonth.from(borrowStatsProvider.today()).minusMonths(11);
+        Map<String, Long> monthCount = borrowStatsProvider.monthlyBorrowCounts();
         List<String> months = new ArrayList<>();
         List<Long> values = new ArrayList<>();
         for (int i = 0; i < 12; i++) {

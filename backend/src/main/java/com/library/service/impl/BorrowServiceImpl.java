@@ -25,6 +25,7 @@ import com.library.service.BorrowService;
 import com.library.service.OperationLogService;
 import com.library.service.ReaderPolicyService;
 import com.library.service.ReservationService;
+import com.library.stats.BorrowStatsTracker;
 import com.library.utils.SqlLikeUtils;
 import com.library.utils.UserContext;
 import com.library.vo.ReturnResultVO;
@@ -65,6 +66,7 @@ public class BorrowServiceImpl implements BorrowService {
     private final ReaderPolicyService readerPolicyService;
     private final ApplicationEventPublisher eventPublisher;
     private final RuleProperties ruleProperties;
+    private final BorrowStatsTracker borrowStatsTracker;
 
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
@@ -140,6 +142,8 @@ public class BorrowServiceImpl implements BorrowService {
         record.setStatus(BorrowStatusConstant.BORROWING);
         record.setRenewCount(0);
         borrowRecordMapper.insert(record);
+        // 写穿统计：提交后按记录 id 更新进程内计数（回滚由 afterCompletion 丢弃，不计数）
+        borrowStatsTracker.trackBorrow(record.getId(), today);
         // 预约完成：读者借走自己排队/待取的图书后，预约不再占用队首名额
         reservationService.fulfillOnBorrow(userId, bookId);
 
@@ -172,6 +176,8 @@ public class BorrowServiceImpl implements BorrowService {
         if (rows == 0) {
             throw new BusinessException("该图书已归还，请勿重复操作");
         }
+        // 写穿统计：提交后 todayReturn+1、在借-1、已还+1（后续步骤抛异常回滚则不计）
+        borrowStatsTracker.trackReturn(record.getId(), today);
         // 库存 +1、读者在借数 -1（GREATEST 防并发下减成负数）
         // 影响行数校验：回补 SQL 会被 @TableLogic 追加 deleted=0，若图书已被逻辑删除（如"在借禁删"守卫
         // 被并发绕过），影响行数为 0 且 stock 不回补——账实将永久少 1 册，必须显式告警
@@ -322,9 +328,35 @@ public class BorrowServiceImpl implements BorrowService {
             appendKeywordCondition(wrapper, keyword);
         }
         wrapper.orderByDesc(BorrowRecord::getId);
-        IPage<BorrowRecord> result = borrowRecordMapper.selectPage(new Page<>(page, size), wrapper);
+        Long trackedTotal = trackedTotalOrNull(keyword, status, userId, startDate, endDate);
+        IPage<BorrowRecord> result;
+        if (trackedTotal != null) {
+            // 无筛选（或仅状态筛选）：总数走写穿计数器，关闭 MP 的 COUNT(*) 查询
+            Page<BorrowRecord> fastPage = new Page<>(page, size, false);
+            fastPage.setTotal(trackedTotal);
+            result = borrowRecordMapper.selectPage(fastPage, wrapper);
+        } else {
+            result = borrowRecordMapper.selectPage(new Page<>(page, size), wrapper);
+        }
         fillNames(result.getRecords());
         return result;
+    }
+
+    /** 仅当除状态外的筛选条件全空且状态为 null/1/2/3 时返回计数器总数；其余返回 null 走原 SQL count */
+    private Long trackedTotalOrNull(String keyword, Integer status, Long userId,
+                                    LocalDate startDate, LocalDate endDate) {
+        if (userId != null || startDate != null || endDate != null || StrUtil.isNotBlank(keyword)) {
+            return null;
+        }
+        if (status == null) {
+            return borrowStatsTracker.totalRecords();
+        }
+        int s = status;
+        if (s == BorrowStatusConstant.BORROWING || s == BorrowStatusConstant.RETURNED
+                || s == BorrowStatusConstant.COMPENSATED) {
+            return borrowStatsTracker.statusCount(s);
+        }
+        return null;
     }
 
     @Override

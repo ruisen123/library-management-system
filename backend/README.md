@@ -77,11 +77,11 @@ curl -X POST http://localhost:8080/auth/login \
 ## 测试
 
 ```bash
-mvn test                                   # 全部 145 项：50 项纯逻辑单测 + 95 项核心服务集成测试
+mvn test                                   # 全部 160 项：50 项纯逻辑单测 + 110 项核心服务集成测试
 mvn test -Dtest='!*IntegrationTest'        # 只跑 50 项纯逻辑单测（不需要 MySQL）
 ```
 
-- 集成测试：`BorrowServiceIntegrationTest` 18 项 / `ReservationServiceIntegrationTest` 6 项 / `AuthServiceIntegrationTest` 15 项（注册防提权、登录防爆破与锁定、密码指纹改密后旧令牌失效、拦截器 401/403、服务端登出令牌吊销、multipart 登录前 401/超限前 413 守卫）；纯逻辑另有 `GlobalExceptionHandlerTest` 2 项（业务失败 500 与系统异常 503 分码）。用 `@SpringBootTest` 起完整 Spring 上下文，连**独立测试库 `library_db_junit`**（每次测试前用 `../docs/04_数据库设计.sql` 重置表），**不会触碰 `library_db`**。
+- 集成测试：`BorrowServiceIntegrationTest` 18 项 / `ReservationServiceIntegrationTest` 6 项 / `AuthServiceIntegrationTest` 15 项（注册防提权、登录防爆破与锁定、密码指纹改密后旧令牌失效、拦截器 401/403、服务端登出令牌吊销、multipart 登录前 401/超限前 413 守卫）/ `BorrowStatsTrackerIntegrationTest` 13 项（写穿统计计数：借/还/续借/赔偿与 DB 逐项一致、回滚不计数、并发借还与并发对账、外部 SQL 改插删与库重置收敛、重建与在途提交竞态防双计/防漏计）/ `BorrowStatsCrossDayIntegrationTest` 2 项（注入可变 Clock 验证跨天重建）；纯逻辑另有 `GlobalExceptionHandlerTest` 2 项（业务失败 500 与系统异常 503 分码）。用 `@SpringBootTest` 起完整 Spring 上下文，连**独立测试库 `library_db_junit`**（每次测试前用 `../docs/04_数据库设计.sql` 重置表），**不会触碰 `library_db`**。
 - 默认连接 `localhost:3306`、`root/123456`；可用 `LIBMS_JUNIT_DB_HOST/PORT/USER/PWD/NAME` 环境变量覆盖（CI 的 MySQL service 即通过环境变量注入）。
 - 本机没有 MySQL 时集成测试会以明确的报错信息失败（不会静默跳过）；只跑纯逻辑单测请加 `-Dtest='!*IntegrationTest'`。
 
