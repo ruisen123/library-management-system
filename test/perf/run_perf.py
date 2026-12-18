@@ -167,7 +167,7 @@ FINES_AUX_ENDPOINTS = [
 def endpoints_for(writes_enabled, writes_fines_enabled=False):
     """返回本次运行的接口清单。
 
-    - 只读模式：直接返回原 ENDPOINTS（对象、顺序、权重与旧版完全一致，不新增字段）；
+    - 只读模式：返回原 ENDPOINTS 的副本（字段、顺序、权重与旧版完全一致，不新增字段；调用方修改不污染全局）；
     - 写模式：读接口权重按 80/100 等比缩放（24/12/20/12/12）+ 五个写接口
       （POST /borrow、POST /renew、POST /return、POST /reservations、DELETE /reservations/{id}，
       weight 各 4 合计 20，write=True；仅展示权重）。
@@ -186,7 +186,7 @@ def endpoints_for(writes_enabled, writes_fines_enabled=False):
         endpoints.extend(dict(a) for a in FINES_AUX_ENDPOINTS)
         return endpoints
     if not writes_enabled:
-        return ENDPOINTS
+        return [dict(e) for e in ENDPOINTS]
     endpoints = []
     for e in ENDPOINTS:
         d = dict(e)
@@ -890,14 +890,18 @@ def run_fines_cycle(idx, start_mono, stats, tokens, base_url, reader_ids, fines_
       POST /return 退回在借记录（还书失败重试 1 次，仍失败在触发补偿的端点 POST /fines/compensate 下
       记 write_compensation_failed）并结束本轮。
     - 步骤四：GET /fines 定位 borrowId==recordId 的未缴罚金，取 id 最大者为 fineId；GET 失败或找不到匹配
-      （write_bad_response）结束本轮（未缴罚金留待下一轮步骤一结算）。
-    - 步骤五：PUT /fines/{id}/pay；首次失败重试 1 次（重新取令牌），仍失败记 write_compensation_failed；
-      无论缴款成败都继续步骤六（借阅记录已是 COMPENSATED，必须补库存）。
+      （write_bad_response）时记录真实失败（GET 失败记辅助 GET 失败）并保存错误信息，但不提前结束本轮——
+      跳过步骤五缴款、继续执行步骤六补库存（借阅记录已是 COMPENSATED，不补库存 book.stock 会永久少 1），
+      末尾返回该失败（未缴罚金留待下一轮步骤一结算）。
+    - 步骤五：仅步骤四定位成功时执行；PUT /fines/{id}/pay；首次失败重试 1 次（重新取令牌），仍失败记
+      write_compensation_failed；无论缴款成败都继续步骤六（借阅记录已是 COMPENSATED，必须补库存）。
     - 步骤六：GET /books/{id} 取最新详情 → PUT /books/{id} 使 totalStock 与 stock 同 +1。
       账目依据：BookServiceImpl.update 校验 totalStock - stock == 在借+已赔偿数；本子任务每轮
       借出（stock-1）→ 赔偿（库存不回补，已赔偿+1）→ totalStock 与 stock 同 +1，差值同步 +1、账目守恒，
-      stock 恢复原值保证下一轮可借，可无限循环。PUT 首次失败重新 GET 最新详情后再 PUT 重试 1 次；
-      GET 失败或重试仍失败记 write_compensation_failed。
+      stock 恢复原值保证下一轮可借，可无限循环。PUT 首次失败重新 GET 最新详情后再 PUT 重试 1 次，仍失败记
+      write_compensation_failed。stats.record 的 PUT 记录必须对应真实 PUT 请求：GET 失败（首次或重试前）
+      只记辅助 GET 失败、不虚增 PUT 计数，detail 提示无法构造 PUT body、book.stock/totalStock 未回补、
+      需人工补库存或重建 perf 库。
 
     返回 (ok, err_msg)：负载阶段忽略返回值（每次真实请求已如实计入 stats）；预检探针复用同一函数并检查返回值。
     """
@@ -1000,56 +1004,61 @@ def run_fines_cycle(idx, start_mono, stats, tokens, base_url, reader_ids, fines_
         return False, ("步骤三 POST /fines/compensate 失败（recordId=%s readerId=%s）：HTTP %s / %s / %s（已尝试补偿还书）"
                        % (record_id, reader_id, bhs, bet, bdetail))
 
-    # 步骤四：定位本次赔偿生成的未缴罚金 id（取 borrowId==recordId 中 id 最大者）
+    # 步骤四：定位本次赔偿生成的未缴罚金 id（取 borrowId==recordId 中 id 最大者）。
+    # 定位失败（GET 失败或找不到匹配）不提前结束本轮：记录真实失败并保存 locate_err，跳过步骤五缴款，
+    # 仍继续步骤六补库存（借阅记录已是 COMPENSATED），末尾返回定位失败。
     gok, gms, ghs, g_et, gdetail, gbc, records = _get_unpaid_fines(
         base_url, tokens.token_for(account), reader_id)
     minute = _perf_minute(start_mono)
+    fine_id = None
+    locate_err = None
     if not gok:
         detail_full = "定位罚金前查询未缴罚金失败（readerId=%s recordId=%s）：%s" % (reader_id, record_id, gdetail or "")
         stats.record(FINES_AUX_GET_FINES, False, gms, ghs, g_et, detail_full, gbc, minute)
-        return False, "步骤四 GET /fines 失败（readerId=%s recordId=%s）：HTTP %s / %s / %s" % (
+        locate_err = "步骤四 GET /fines 失败（readerId=%s recordId=%s）：HTTP %s / %s / %s" % (
             reader_id, record_id, ghs, g_et, gdetail)
-    stats.record(FINES_AUX_GET_FINES, True, gms, ghs, None, None, gbc, minute)
-    fine_id = None
-    for item in records:
-        if not isinstance(item, dict):
-            continue
-        try:
-            bid_int = int(item.get("borrowId"))
-            fid_int = int(item.get("id"))
-        except (TypeError, ValueError):
-            continue
-        if bid_int == record_id and (fine_id is None or fid_int > fine_id):
-            fine_id = fid_int
-    if fine_id is None:
-        detail_full = "未找到 borrowId=%s 对应的未缴罚金记录（readerId=%s，未缴列表共 %d 条）" % (
-            record_id, reader_id, len(records))
-        stats.record(FINES_AUX_GET_FINES, False, gms, ghs, "write_bad_response", detail_full, gbc, minute)
-        return False, ("步骤四定位罚金失败：%s；该罚金留待下一轮步骤一结算，请检查后端 /fines 过滤与 "
-                       "/fines/compensate 落库。" % detail_full)
-
-    # 步骤五：缴款（无 body）；首次失败重试 1 次（重新取令牌）；无论缴款成败都继续步骤六
-    pay_path = "/fines/%d/pay" % fine_id
-    pok, pms, phs, pet, pdetail, pbc, _pp = do_request_full(
-        base_url, "PUT", pay_path, token=tokens.token_for(account))
-    minute = _perf_minute(start_mono)
-    pay_err = None
-    if pok:
-        stats.record(FINES_EP_PAY, True, pms, phs, None, None, pbc, minute)
     else:
-        first_detail = "罚金缴款失败（fineId=%s readerId=%s recordId=%s）：%s" % (
-            fine_id, reader_id, record_id, pdetail or "")
-        stats.record(FINES_EP_PAY, False, pms, phs, pet, first_detail, pbc, minute)
-        pok2, pms2, phs2, pet2, pdetail2, pbc2, _pp2 = do_request_full(
+        stats.record(FINES_AUX_GET_FINES, True, gms, ghs, None, None, gbc, minute)
+        for item in records:
+            if not isinstance(item, dict):
+                continue
+            try:
+                bid_int = int(item.get("borrowId"))
+                fid_int = int(item.get("id"))
+            except (TypeError, ValueError):
+                continue
+            if bid_int == record_id and (fine_id is None or fid_int > fine_id):
+                fine_id = fid_int
+        if fine_id is None:
+            detail_full = "未找到 borrowId=%s 对应的未缴罚金记录（readerId=%s，未缴列表共 %d 条）" % (
+                record_id, reader_id, len(records))
+            stats.record(FINES_AUX_GET_FINES, False, gms, ghs, "write_bad_response", detail_full, gbc, minute)
+            locate_err = ("步骤四定位罚金失败：%s；该罚金留待下一轮步骤一结算，请检查后端 /fines 过滤与 "
+                          "/fines/compensate 落库。" % detail_full)
+
+    # 步骤五：缴款（无 body）；仅定位成功时执行。首次失败重试 1 次（重新取令牌）；无论缴款成败都继续步骤六
+    pay_err = None
+    if locate_err is None:
+        pay_path = "/fines/%d/pay" % fine_id
+        pok, pms, phs, pet, pdetail, pbc, _pp = do_request_full(
             base_url, "PUT", pay_path, token=tokens.token_for(account))
         minute = _perf_minute(start_mono)
-        if pok2:
-            stats.record(FINES_EP_PAY, True, pms2, phs2, None, None, pbc2, minute)
+        if pok:
+            stats.record(FINES_EP_PAY, True, pms, phs, None, None, pbc, minute)
         else:
-            detail2 = "罚金缴款补偿重试 1 次仍失败（fineId=%s readerId=%s recordId=%s；首次 %s: %s；重试 %s: %s）" % (
-                fine_id, reader_id, record_id, pet, (pdetail or "")[:100], pet2, (pdetail2 or "")[:100])
-            stats.record(FINES_EP_PAY, False, pms2, phs2, "write_compensation_failed", detail2, pbc2, minute)
-            pay_err = detail2
+            first_detail = "罚金缴款失败（fineId=%s readerId=%s recordId=%s）：%s" % (
+                fine_id, reader_id, record_id, pdetail or "")
+            stats.record(FINES_EP_PAY, False, pms, phs, pet, first_detail, pbc, minute)
+            pok2, pms2, phs2, pet2, pdetail2, pbc2, _pp2 = do_request_full(
+                base_url, "PUT", pay_path, token=tokens.token_for(account))
+            minute = _perf_minute(start_mono)
+            if pok2:
+                stats.record(FINES_EP_PAY, True, pms2, phs2, None, None, pbc2, minute)
+            else:
+                detail2 = "罚金缴款补偿重试 1 次仍失败（fineId=%s readerId=%s recordId=%s；首次 %s: %s；重试 %s: %s）" % (
+                    fine_id, reader_id, record_id, pet, (pdetail or "")[:100], pet2, (pdetail2 or "")[:100])
+                stats.record(FINES_EP_PAY, False, pms2, phs2, "write_compensation_failed", detail2, pbc2, minute)
+                pay_err = detail2
 
     # 步骤六：补回库存（无论缴款成败都执行：借阅记录已是 COMPENSATED，必须补库存；
     # 账目守恒依据见函数说明：totalStock 与 stock 同 +1，差值同步 +1、stock 回到借前值）
@@ -1057,13 +1066,11 @@ def run_fines_cycle(idx, start_mono, stats, tokens, base_url, reader_ids, fines_
         base_url, tokens.token_for(account), book_id)
     minute = _perf_minute(start_mono)
     if not gok:
-        detail_full = "补库存前查询图书详情失败（bookId=%s recordId=%s）：%s" % (book_id, record_id, gdetail or "")
+        detail_full = ("补库存前查询图书详情失败（bookId=%s recordId=%s fineId=%s）：%s；"
+                       "GET /books/%d 失败无法构造 PUT body；book.stock/totalStock 未回补，需人工补库存或重建 perf 库"
+                       % (book_id, record_id, fine_id if fine_id is not None else "未定位", gdetail or "", book_id))
         stats.record(FINES_AUX_GET_BOOK, False, gms, ghs, g_et, detail_full, gbc, minute)
-        put_fail_detail = ("补库存失败：GET /books/%d 失败无法构造 PUT body（bookId=%s recordId=%s fineId=%s）；"
-                           "book.stock/totalStock 未回补，需人工补库存或重建 perf 库"
-                           % (book_id, book_id, record_id, fine_id))
-        stats.record(FINES_EP_BOOK_UPDATE, False, gms, ghs, "write_compensation_failed", put_fail_detail, gbc, minute)
-        return False, "步骤六 " + put_fail_detail
+        return False, "步骤六 " + detail_full
     stats.record(FINES_AUX_GET_BOOK, True, gms, ghs, None, None, gbc, minute)
     put_path = "/books/%d" % book_id
     uok, ums, uhs, uet, udetail, ubc, _up = do_request_full(
@@ -1079,14 +1086,11 @@ def run_fines_cycle(idx, start_mono, stats, tokens, base_url, reader_ids, fines_
             base_url, tokens.token_for(account), book_id)
         minute = _perf_minute(start_mono)
         if not g2ok:
-            detail_full = "PUT 重试前重新查询图书详情失败（bookId=%s）：%s" % (book_id, g2detail or "")
+            detail_full = ("PUT 重试前重新查询图书详情失败（bookId=%s recordId=%s）：%s；"
+                           "重新 GET /books/%d 失败无法构造 PUT body；book.stock/totalStock 未回补，需人工补库存或重建 perf 库"
+                           % (book_id, record_id, g2detail or "", book_id))
             stats.record(FINES_AUX_GET_BOOK, False, g2ms, g2hs, g2et, detail_full, g2bc, minute)
-            put_fail_detail = ("补库存补偿重试失败：重新 GET /books/%d 失败无法构造 PUT body（bookId=%s recordId=%s）；"
-                               "book.stock/totalStock 未回补，需人工补库存或重建 perf 库"
-                               % (book_id, book_id, record_id))
-            stats.record(FINES_EP_BOOK_UPDATE, False, 0.0, None, "write_compensation_failed",
-                         put_fail_detail, None, minute)
-            return False, "步骤六 " + put_fail_detail
+            return False, "步骤六 " + detail_full
         stats.record(FINES_AUX_GET_BOOK, True, g2ms, g2hs, None, None, g2bc, minute)
         uok2, ums2, uhs2, uet2, udetail2, ubc2, _up2 = do_request_full(
             base_url, "PUT", put_path, token=tokens.token_for(account),
@@ -1100,6 +1104,8 @@ def run_fines_cycle(idx, start_mono, stats, tokens, base_url, reader_ids, fines_
                 book_id, record_id, uet, (udetail or "")[:100], uet2, (udetail2 or "")[:100])
             stats.record(FINES_EP_BOOK_UPDATE, False, ums2, uhs2, "write_compensation_failed", detail2, ubc2, minute)
             return False, "步骤六 " + detail2
+    if locate_err:
+        return False, locate_err
     if pay_err:
         return False, "步骤五 " + pay_err
     return True, None
