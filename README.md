@@ -35,7 +35,7 @@
 
 | 层 | 选型 |
 |---|---|
-| 后端 | Java 21 · Spring Boot 3.2.5 · MyBatis-Plus 3.5.5 · JWT (jjwt 0.12.5) · EasyExcel 3.3.4 · Maven |
+| 后端 | Java 21 · Spring Boot 3.5.16 · MyBatis-Plus 3.5.5 · JWT (jjwt 0.12.5) · EasyExcel 4.0.3 · Maven |
 | 前端 | Vue 3.5 · Element Plus · Pinia · Vue Router 4 · ECharts 6.1 · Vite 6 |
 | 数据库 | MySQL 8.0（10 张表 / 19 个 CHECK 约束） |
 | 部署 | Docker Compose（MySQL + 后端 + Nginx 前端），默认只暴露前端端口 |
