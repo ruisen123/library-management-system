@@ -34,4 +34,8 @@ public interface BorrowStatsMapper {
 
     @Select("SELECT borrow_month AS month, COUNT(*) AS cnt FROM borrow_record GROUP BY borrow_month")
     List<Map<String, Object>> countByMonth();
+
+    /** 按图书统计"在借+已赔偿"（status IN (1,3)）记录数，供 BookServiceImpl.update 库存自洽校验 */
+    @Select("SELECT book_id AS bookId, COUNT(*) AS cnt FROM borrow_record WHERE status IN (1, 3) GROUP BY book_id")
+    List<Map<String, Object>> countHeldByBook();
 }

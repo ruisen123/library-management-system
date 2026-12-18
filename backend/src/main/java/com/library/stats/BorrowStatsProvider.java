@@ -33,6 +33,9 @@ public interface BorrowStatsProvider {
     /** 指定状态的记录数（status ∈ {1,2,3}，其余返回 0） */
     long statusCount(int status);
 
+    /** 指定图书的"在借+已赔偿"记录数（borrow_record.status ∈ {BORROWING, COMPENSATED}） */
+    long heldCountByBook(long bookId);
+
     /** 各月借出量快照：key 为 "YYYY-MM"（借出月份），value 为该月借出记录数 */
     Map<String, Long> monthlyBorrowCounts();
 }

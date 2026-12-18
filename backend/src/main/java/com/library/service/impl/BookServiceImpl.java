@@ -24,6 +24,7 @@ import com.library.mapper.ReservationMapper;
 import com.library.service.BookService;
 import com.library.service.OperationLogService;
 import com.library.service.ReservationService;
+import com.library.stats.BorrowStatsProvider;
 import com.library.utils.SqlLikeUtils;
 import com.library.vo.BookImportResultVO;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +59,7 @@ public class BookServiceImpl implements BookService {
     private final ReservationMapper reservationMapper;
     private final OperationLogService operationLogService;
     private final ReservationService reservationService;
+    private final BorrowStatsProvider borrowStatsProvider;
 
     @Override
     public IPage<Book> page(int page, int size, String keyword, Long categoryId, Boolean onlyStock, String sort) {
@@ -177,9 +179,8 @@ public class BookServiceImpl implements BookService {
         }
         checkRef(dto);
         // 在借册数：总册数 - 可借数 不得小于 当前在借+已赔偿册数，防止把库存调成负数账目
-        long onLoan = borrowRecordMapper.selectCount(new LambdaQueryWrapper<BorrowRecord>()
-                .eq(BorrowRecord::getBookId, id)
-                .in(BorrowRecord::getStatus, BorrowStatusConstant.BORROWING, BorrowStatusConstant.COMPENSATED));
+        // 在借+已赔偿册数走进程内写穿计数（O(1)，避免对 COMPENSATED 行数线性增长的 COUNT 查询）
+        long onLoan = borrowStatsProvider.heldCountByBook(id);
         // 待取预约数：可借数不得低于待取数，否则待取读者到馆后必然借不到（超发）。
         // 本事务的读视图在图书行锁之后建立；持有图书行锁期间，READY 数只可能因取消/过期而减少
         // 或持平（取消一个 READY 再顺延一个 WAITING），不可能增加，故普通快照读即可，无需锁预约表。

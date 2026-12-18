@@ -4,10 +4,13 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.library.common.LoginUser;
 import com.library.common.exception.BusinessException;
+import com.library.dto.BookDTO;
 import com.library.dto.CompensateDTO;
+import com.library.entity.Book;
 import com.library.entity.BorrowRecord;
 import com.library.mapper.BorrowRecordMapper;
 import com.library.mapper.BorrowStatsMapper;
+import com.library.service.BookService;
 import com.library.service.BorrowService;
 import com.library.service.FineService;
 import com.library.service.StatsService;
@@ -78,6 +81,9 @@ class BorrowStatsTrackerIntegrationTest {
 
     @Autowired
     private StatsService statsService;
+
+    @Autowired
+    private BookService bookService;
 
     @Autowired
     private BorrowStatsTracker tracker;
@@ -157,6 +163,11 @@ class BorrowStatsTrackerIntegrationTest {
         assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE status = 2 AND return_date = ?", day),
                 tracker.todayReturn(), "todayReturn");
         assertEquals(sqlMonthCounts(), tracker.monthlyBorrowCounts(), "monthlyBorrowCounts");
+        for (Long bookId : jdbc.queryForList("SELECT id FROM book ORDER BY id", Long.class)) {
+            assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE book_id = ? AND status IN (1,3)", bookId),
+                    tracker.heldCountByBook(bookId), "heldCountByBook(" + bookId + ")");
+        }
+        assertEquals(0L, tracker.heldCountByBook(999999L), "不存在的图书 held 返回 0");
 
         Map<String, Object> ov = statsService.overview();
         assertEquals(tracker.onBorrow(), ((Number) ov.get("onBorrow")).longValue(), "overview.onBorrow");
@@ -307,6 +318,235 @@ class BorrowStatsTrackerIntegrationTest {
         assertTrackerMatchesDb(LocalDate.now());
     }
 
+    // ======================= 按书 held 计数（在借+已赔偿） =======================
+
+    @Test
+    @DisplayName("heldCountByBook：借+1、还-1、赔偿不变，多书互不影响且与 DB 一致")
+    void heldCountByBook_tracksBorrowReturnCompensateAndMultipleBooks() {
+        LocalDate today = LocalDate.now();
+        assertEquals(2, tracker.heldCountByBook(BOOK_5));
+        assertEquals(1, tracker.heldCountByBook(1L));
+        assertEquals(0, tracker.heldCountByBook(2L));
+
+        BorrowRecord rec5 = borrowService.borrow(READER_ZHANGSAN, BOOK_5);
+        assertEquals(3, tracker.heldCountByBook(BOOK_5), "借书 held +1");
+        assertEquals(1, tracker.heldCountByBook(1L), "其它书不受影响");
+        assertTrackerMatchesDb(today);
+
+        borrowService.borrow(READER_ZHANGSAN, 2L);
+        assertEquals(1, tracker.heldCountByBook(2L), "另一本书独立计数");
+        assertEquals(3, tracker.heldCountByBook(BOOK_5), "多书互不影响");
+        assertTrackerMatchesDb(today);
+
+        borrowService.returnBook(rec5.getId());
+        assertEquals(2, tracker.heldCountByBook(BOOK_5), "还书 held -1");
+        assertEquals(1, tracker.heldCountByBook(2L));
+        assertTrackerMatchesDb(today);
+
+        CompensateDTO dto = new CompensateDTO();
+        dto.setRecordId(1L);
+        dto.setAmount(new BigDecimal("15.00"));
+        dto.setType(2);
+        dto.setRemark("junit held 赔偿不变");
+        fineService.compensate(dto);
+        assertEquals(1, tracker.heldCountByBook(1L), "BORROWING→COMPENSATED 仍计入 held");
+        assertEquals(2, tracker.heldCountByBook(BOOK_5));
+        assertEquals(1, tracker.heldCountByBook(2L));
+        assertTrackerMatchesDb(today);
+    }
+
+    @Test
+    @DisplayName("heldCountByBook：重建/外部 SQL 插入删除/空闲重算后与 SQL COUNT 一致")
+    void heldCountByBook_rebuildAndExternalChanges_matchSql() {
+        LocalDate today = LocalDate.now();
+        // 新实例首次读：懒加载重建
+        BorrowStatsTracker fresh = new BorrowStatsTracker(borrowRecordMapper, borrowStatsMapper,
+                transactionManager, Clock.systemDefaultZone());
+        assertEquals(2, fresh.heldCountByBook(BOOK_5));
+        assertEquals(1, fresh.heldCountByBook(1L));
+        assertEquals(0, fresh.heldCountByBook(2L));
+
+        // 外部插入（MAX(id) 变化）→ 读触发重建：book5 新增 status 1 与 status 3 两行，held 2→4
+        jdbc.update("INSERT INTO borrow_record (user_id, book_id, borrow_date, due_date, status, renew_count) "
+                        + "VALUES (3, 5, ?, ?, 1, 0)",
+                Date.valueOf(today), Date.valueOf(today.plusDays(30)));
+        long externalOne = sqlCount("SELECT MAX(id) FROM borrow_record");
+        assertEquals(3, tracker.heldCountByBook(BOOK_5), "外部插入 status=1 后读触发重建");
+        jdbc.update("INSERT INTO borrow_record (user_id, book_id, borrow_date, due_date, status, renew_count) "
+                        + "VALUES (4, 5, ?, ?, 3, 0)",
+                Date.valueOf(today), Date.valueOf(today.plusDays(30)));
+        long externalTwo = sqlCount("SELECT MAX(id) FROM borrow_record");
+        assertEquals(4, tracker.heldCountByBook(BOOK_5), "外部插入 status=3 后读触发重建");
+        assertEquals(1, tracker.heldCountByBook(1L), "其它书不受影响");
+        assertTrackerMatchesDb(today);
+
+        // 外部 UPDATE（不改 MAX(id)）：reconcile 未到空闲间隔不重算，reconcileIdleNow 后收敛
+        jdbc.update("UPDATE borrow_record SET status = 2, return_date = ? WHERE id = ?",
+                Date.valueOf(today), externalOne);
+        assertEquals(4, tracker.heldCountByBook(BOOK_5), "不改 MAX(id) 的 UPDATE 读路径不重算");
+        tracker.reconcile();
+        assertEquals(4, tracker.heldCountByBook(BOOK_5), "未到空闲间隔 reconcile 不重算");
+        tracker.reconcileIdleNow();
+        assertEquals(3, tracker.heldCountByBook(BOOK_5), "空闲全量重算后收敛");
+        assertTrackerMatchesDb(today);
+
+        // 外部 DELETE 最大 id 行（MAX(id) 回退）→ 读路径按 MAX 变化重建收敛
+        jdbc.update("DELETE FROM borrow_record WHERE id = ?", externalTwo);
+        assertEquals(2, tracker.heldCountByBook(BOOK_5), "外部删除最大 id 行后读触发重建");
+        assertTrackerMatchesDb(today);
+
+        // 新实例重建同样看到当前 DB 状态
+        BorrowStatsTracker fresh2 = new BorrowStatsTracker(borrowRecordMapper, borrowStatsMapper,
+                transactionManager, Clock.systemDefaultZone());
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE book_id = ? AND status IN (1,3)", BOOK_5),
+                fresh2.heldCountByBook(BOOK_5));
+    }
+
+    @Test
+    @DisplayName("heldCountByBook：并发借/还/赔偿 + 并发对账后各书计数与 SQL 一致")
+    void heldCountByBook_concurrentBorrowReturnCompensate_matchesSql() throws Exception {
+        LocalDate today = LocalDate.now();
+        int threads = 3;
+        int loops = 4;
+        // 每轮借书用独立读者：赔偿后该读者有未缴罚金会被禁止再借，避免后续轮次被业务规则拦截
+        for (int i = 0; i < threads * loops; i++) {
+            jdbc.update("INSERT INTO sys_user (username, password, real_name, role, reader_no, gender, phone, status, borrowed_count, borrow_limit) "
+                            + "VALUES (?, 'x', ?, 'READER', ?, 1, ?, 1, 0, 50)",
+                    "junit_held_u" + i, "held并发读者" + i,
+                    String.format("R202691%02d", i), String.format("138000092%02d", i));
+        }
+        for (int i = 0; i < threads; i++) {
+            jdbc.update("INSERT INTO book (isbn, title, author, category_id, publisher_id, total_stock, stock, borrow_count) "
+                            + "VALUES (?, ?, 'junit', 1, 1, 100, 100, 0)",
+                    "978000000091" + i, "held并发图书" + i);
+        }
+        List<Long> userIds = jdbc.queryForList(
+                "SELECT id FROM sys_user WHERE username LIKE 'junit_held_u%' ORDER BY id", Long.class);
+        List<Long> bookIds = jdbc.queryForList(
+                "SELECT id FROM book WHERE isbn LIKE '978000000091%' ORDER BY id", Long.class);
+        assertEquals(threads * loops, userIds.size());
+        assertEquals(threads, bookIds.size());
+
+        ExecutorService pool = Executors.newFixedThreadPool(threads + 1);
+        CyclicBarrier barrier = new CyclicBarrier(threads + 1);
+        List<Throwable> errors = Collections.synchronizedList(new ArrayList<>());
+        AtomicBoolean stop = new AtomicBoolean(false);
+        try {
+            List<Future<?>> writers = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                long bid = bookIds.get(t);
+                int tIndex = t;
+                writers.add(pool.submit(() -> {
+                    try {
+                        barrier.await(10, TimeUnit.SECONDS);
+                        for (int i = 0; i < loops; i++) {
+                            long uid = userIds.get(tIndex * loops + i);
+                            BorrowRecord rec = borrowService.borrow(uid, bid);
+                            if ((i + tIndex) % 2 == 0) {
+                                borrowService.returnBook(rec.getId());
+                            } else {
+                                CompensateDTO dto = new CompensateDTO();
+                                dto.setRecordId(rec.getId());
+                                dto.setAmount(new BigDecimal("10.00"));
+                                dto.setType(2);
+                                dto.setRemark("junit held 并发赔偿");
+                                fineService.compensate(dto);
+                            }
+                        }
+                    } catch (Throwable e) {
+                        errors.add(e);
+                    }
+                }));
+            }
+            Future<?> reconciler = pool.submit(() -> {
+                try {
+                    barrier.await(10, TimeUnit.SECONDS);
+                    while (!stop.get()) {
+                        tracker.reconcile();
+                        for (Long bid : bookIds) {
+                            tracker.heldCountByBook(bid);
+                        }
+                        Thread.sleep(1);
+                    }
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                } catch (Throwable e) {
+                    errors.add(e);
+                }
+            });
+            for (Future<?> f : writers) {
+                f.get(120, TimeUnit.SECONDS);
+            }
+            stop.set(true);
+            reconciler.get(30, TimeUnit.SECONDS);
+        } finally {
+            stop.set(true);
+            pool.shutdownNow();
+        }
+
+        assertTrue(errors.isEmpty(), () -> "并发阶段出现异常：" + errors);
+        for (Long bid : bookIds) {
+            assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE book_id = ? AND status IN (1,3)", bid),
+                    tracker.heldCountByBook(bid), "并发后 heldCountByBook(" + bid + ")");
+        }
+        assertTrackerMatchesDb(today);
+        assertEquals(8 + threads * loops, tracker.totalRecords());
+        reconcileFully();
+        assertTrackerMatchesDb(today);
+    }
+
+    @Test
+    @DisplayName("BookServiceImpl.update：库存自洽校验走 heldCountByBook，通过/拒绝与 SQL status IN (1,3) 计数等价")
+    void bookUpdate_usesHeldCountForStockConsistency() {
+        long heldBefore = sqlCount("SELECT COUNT(*) FROM borrow_record WHERE book_id = ? AND status IN (1,3)", BOOK_5);
+        assertEquals(2, heldBefore);
+        assertEquals(heldBefore, tracker.heldCountByBook(BOOK_5));
+        Book book = bookService.getById(BOOK_5);
+        int stockBefore = book.getStock();
+
+        // total - stock == held → 通过
+        bookService.update(BOOK_5, bookUpdateDto(BOOK_5, stockBefore + (int) heldBefore, stockBefore));
+        assertEquals(stockBefore + (int) heldBefore, jdbc.queryForObject(
+                "SELECT total_stock FROM book WHERE id = ?", Integer.class, BOOK_5));
+        assertEquals(stockBefore, jdbc.queryForObject(
+                "SELECT stock FROM book WHERE id = ?", Integer.class, BOOK_5));
+
+        // total - stock != held → 拒绝，报错文案带 held 数
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> bookService.update(BOOK_5, bookUpdateDto(BOOK_5, stockBefore + (int) heldBefore - 1, stockBefore)));
+        assertTrue(ex.getMessage().contains("馆藏册数不自洽"), "应按 held 计数拒绝，实际：" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("（" + heldBefore + "）"), "错误文案应带 held 数，实际：" + ex.getMessage());
+
+        // 借书后 held 3、库存 0：通过/拒绝阈值随 held 计数同步变化
+        borrowService.borrow(READER_ZHANGSAN, BOOK_5);
+        long heldAfterBorrow = sqlCount("SELECT COUNT(*) FROM borrow_record WHERE book_id = ? AND status IN (1,3)", BOOK_5);
+        assertEquals(3, heldAfterBorrow);
+        assertEquals(heldAfterBorrow, tracker.heldCountByBook(BOOK_5));
+        int stockAfterBorrow = jdbc.queryForObject("SELECT stock FROM book WHERE id = ?", Integer.class, BOOK_5);
+        bookService.update(BOOK_5, bookUpdateDto(BOOK_5, stockAfterBorrow + (int) heldAfterBorrow, stockAfterBorrow));
+        BusinessException ex2 = assertThrows(BusinessException.class,
+                () -> bookService.update(BOOK_5, bookUpdateDto(BOOK_5, stockAfterBorrow + (int) heldAfterBorrow - 1, stockAfterBorrow)));
+        assertTrue(ex2.getMessage().contains("（" + heldAfterBorrow + "）"), "错误文案应带最新 held 数，实际：" + ex2.getMessage());
+    }
+
+    private BookDTO bookUpdateDto(long id, int totalStock, int stock) {
+        Book exist = bookService.getById(id);
+        BookDTO dto = new BookDTO();
+        dto.setIsbn(exist.getIsbn());
+        dto.setTitle(exist.getTitle());
+        dto.setAuthor(exist.getAuthor());
+        dto.setCategoryId(exist.getCategoryId());
+        dto.setPublisherId(exist.getPublisherId());
+        dto.setPublishDate(exist.getPublishDate());
+        dto.setPrice(exist.getPrice());
+        dto.setLocation(exist.getLocation());
+        dto.setCover(exist.getCover());
+        dto.setDescription(exist.getDescription());
+        dto.setTotalStock(totalStock);
+        dto.setStock(stock);
+        return dto;
+    }
+
     // ======================= 回滚不计数 =======================
 
     @Test
@@ -344,7 +584,7 @@ class BorrowStatsTrackerIntegrationTest {
             r.setStatus(1);
             r.setRenewCount(0);
             borrowRecordMapper.insert(r);
-            tracker.trackBorrow(r.getId(), r.getBorrowDate());
+            tracker.trackBorrow(r.getId(), r.getBorrowDate(), r.getBookId());
             throw new IllegalStateException("模拟 insert 后抛异常回滚");
         }));
 
@@ -367,7 +607,7 @@ class BorrowStatsTrackerIntegrationTest {
                     .eq(BorrowRecord::getId, 1L)
                     .set(BorrowRecord::getStatus, 2)
                     .set(BorrowRecord::getReturnDate, LocalDate.now()));
-            tracker.trackReturn(1L, LocalDate.now());
+            tracker.trackReturn(1L, LocalDate.now(), 1L);
             throw new IllegalStateException("模拟 update 后抛异常回滚");
         }));
 
@@ -598,7 +838,7 @@ class BorrowStatsTrackerIntegrationTest {
             r.setStatus(1);
             r.setRenewCount(0);
             borrowRecordMapper.insert(r);
-            t.trackBorrow(r.getId(), today);
+            t.trackBorrow(r.getId(), today, r.getBookId());
         });
         assertEquals(9, t.totalRecords());
         assertEquals(1, t.todayBorrow());
@@ -659,7 +899,7 @@ class BorrowStatsTrackerIntegrationTest {
                                     borrowAfterCommit.countDown();
                                 }
                             });
-                            tracker.trackBorrow(r.getId(), today);
+                            tracker.trackBorrow(r.getId(), today, r.getBookId());
                         });
                     } catch (Throwable t) {
                         errors.compareAndSet(null, t);
@@ -680,7 +920,7 @@ class BorrowStatsTrackerIntegrationTest {
                                     .set(BorrowRecord::getStatus, 2)
                                     .set(BorrowRecord::getReturnDate, today));
                             assertEquals(1, rows);
-                            tracker.trackReturn(recordId.get(), today);
+                            tracker.trackReturn(recordId.get(), today, BOOK_5);
                         });
                     } catch (Throwable t) {
                         errors.compareAndSet(null, t);
@@ -738,7 +978,7 @@ class BorrowStatsTrackerIntegrationTest {
                                     borrowAfterCommit.countDown();
                                 }
                             });
-                            tracker.trackBorrow(r.getId(), today);
+                            tracker.trackBorrow(r.getId(), today, r.getBookId());
                         });
                     } catch (Throwable t) {
                         errors.compareAndSet(null, t);
@@ -758,7 +998,7 @@ class BorrowStatsTrackerIntegrationTest {
                                     .eq(BorrowRecord::getId, recordId.get())
                                     .set(BorrowRecord::getStatus, 3));
                             assertEquals(1, rows);
-                            tracker.trackCompensate(recordId.get());
+                            tracker.trackCompensate(recordId.get(), BOOK_5);
                         });
                     } catch (Throwable t) {
                         errors.compareAndSet(null, t);
@@ -800,7 +1040,7 @@ class BorrowStatsTrackerIntegrationTest {
             r.setStatus(1);
             r.setRenewCount(0);
             borrowRecordMapper.insert(r);
-            fresh.trackBorrow(r.getId(), today);
+            fresh.trackBorrow(r.getId(), today, r.getBookId());
         });
 
         assertTrue(dirtyFlag(fresh), "未初始化时 afterCommit 只标 dirty");
@@ -836,7 +1076,7 @@ class BorrowStatsTrackerIntegrationTest {
             r.setRenewCount(0);
             borrowRecordMapper.insert(r);
             insertedId.set(r.getId());
-            tracker.trackBorrow(r.getId(), today); // 事务内登记 pending（尚未提交）
+            tracker.trackBorrow(r.getId(), today, r.getBookId()); // 事务内登记 pending（尚未提交）
             tracker.rebuildNow();                  // 重建快照看不到未提交行 → 不把它计入
             assertEquals(8, tracker.totalRecords(), "未提交期间重建应只看到已提交行");
         });
@@ -868,7 +1108,7 @@ class BorrowStatsTrackerIntegrationTest {
                     tracker.rebuildNow();
                 }
             });
-            tracker.trackBorrow(r.getId(), today);
+            tracker.trackBorrow(r.getId(), today, r.getBookId());
         });
         assertEquals(9, tracker.totalRecords(), "重建已计入新行，回调不得重复 +1");
         assertEquals(1, tracker.todayBorrow());

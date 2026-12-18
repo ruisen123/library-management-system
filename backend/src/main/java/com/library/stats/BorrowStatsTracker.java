@@ -88,6 +88,8 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     private long todayReturn;
     private final long[] statusCounts = new long[4];
     private Map<String, Long> monthCounts = new HashMap<>();
+    /** 按图书统计的"在借+已赔偿"（status ∈ {BORROWING, COMPENSATED}）记录数；读写均受 lock 保护 */
+    private Map<Long, Long> heldByBook = new HashMap<>();
     /** 追踪到的最大 borrow_record.id（重建取 MAX(id)，借书增量取 max(current, id)） */
     private long lastId;
     /** 最近一次成功应用增量的毫秒时刻（用于判断"距上次写入已 ≥ idleRecheckMs"） */
@@ -147,28 +149,28 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
 
     // ======================= 写路径（服务事务内调用） =======================
 
-    /** 借书流水 insert 后调用（事务内）：提交后 total/todayBorrow/当月/在借 +1；回滚不计数 */
-    public void trackBorrow(Long recordId, LocalDate borrowDate) {
+    /** 借书流水 insert 后调用（事务内）：提交后 total/todayBorrow/当月/在借 +1、该书 held +1；回滚不计数 */
+    public void trackBorrow(Long recordId, LocalDate borrowDate, Long bookId) {
         if (recordId == null || borrowDate == null) {
             return;
         }
-        track(new PendingEvent(tokenSeq.incrementAndGet(), EventType.BORROW, borrowDate, recordId));
+        track(new PendingEvent(tokenSeq.incrementAndGet(), EventType.BORROW, borrowDate, recordId, bookId));
     }
 
-    /** 还书状态更新成功后调用（事务内）：提交后 todayReturn +1、在借 -1、已还 +1；回滚不计数 */
-    public void trackReturn(Long recordId, LocalDate returnDate) {
+    /** 还书状态更新成功后调用（事务内）：提交后 todayReturn +1、在借 -1、已还 +1、该书 held -1；回滚不计数 */
+    public void trackReturn(Long recordId, LocalDate returnDate, Long bookId) {
         if (recordId == null || returnDate == null) {
             return;
         }
-        track(new PendingEvent(tokenSeq.incrementAndGet(), EventType.RETURN, returnDate, recordId));
+        track(new PendingEvent(tokenSeq.incrementAndGet(), EventType.RETURN, returnDate, recordId, bookId));
     }
 
-    /** 赔偿登记状态更新成功后调用（事务内）：提交后在借 -1、已赔偿 +1；不改 todayReturn/total/当月 */
-    public void trackCompensate(Long recordId) {
+    /** 赔偿登记状态更新成功后调用（事务内）：提交后在借 -1、已赔偿 +1；不改 todayReturn/total/当月，该书 held 不变（1→3 仍计入） */
+    public void trackCompensate(Long recordId, Long bookId) {
         if (recordId == null) {
             return;
         }
-        track(new PendingEvent(tokenSeq.incrementAndGet(), EventType.COMPENSATE, null, recordId));
+        track(new PendingEvent(tokenSeq.incrementAndGet(), EventType.COMPENSATE, null, recordId, bookId));
     }
 
     private void track(PendingEvent event) {
@@ -239,6 +241,9 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                         }
                         monthCounts.merge(YearMonth.from(event.day()).toString(), 1L, Long::sum);
                         statusCounts[STATUS_BORROWING]++;
+                        if (event.bookId() != null) {
+                            heldByBook.merge(event.bookId(), 1L, Long::sum);
+                        }
                         if (event.recordId() > lastId) {
                             lastId = event.recordId();
                         }
@@ -249,8 +254,12 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                         }
                         statusCounts[STATUS_BORROWING]--;
                         statusCounts[STATUS_RETURNED]++;
+                        if (event.bookId() != null) {
+                            heldByBook.merge(event.bookId(), -1L, Long::sum);
+                        }
                     }
                     case COMPENSATE -> {
+                        // BORROWING → COMPENSATED 仍计入 held（status IN (1,3)），heldByBook 不变
                         statusCounts[STATUS_BORROWING]--;
                         statusCounts[STATUS_COMPENSATED]++;
                     }
@@ -305,6 +314,17 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         synchronized (lock) {
             ensureFreshLocked(today, dbMaxId, writeSeq != seq0);
             return status >= 1 && status <= 3 ? statusCounts[status] : 0L;
+        }
+    }
+
+    @Override
+    public long heldCountByBook(long bookId) {
+        LocalDate today = LocalDate.now(clock);
+        long seq0 = writeSeq;
+        long dbMaxId = probeMaxId();
+        synchronized (lock) {
+            ensureFreshLocked(today, dbMaxId, writeSeq != seq0);
+            return heldByBook.getOrDefault(bookId, 0L);
         }
     }
 
@@ -457,6 +477,14 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                     months.put(String.valueOf(month), ((Number) row.get("cnt")).longValue());
                 }
             }
+            Map<Long, Long> held = new HashMap<>();
+            for (Map<String, Object> row : borrowStatsMapper.countHeldByBook()) {
+                Object bookId = row.get("bookId");
+                Object cnt = row.get("cnt");
+                if (bookId != null && cnt != null) {
+                    held.put(((Number) bookId).longValue(), ((Number) cnt).longValue());
+                }
+            }
             // 同一快照内按 token 判断在途事件是否已体现：pending 快照须在全部聚合查询之后取，
             // 之后才登记的事件其提交必晚于快照起点，不会被快照看到（由回调应用，不重复）
             Map<Long, PendingEvent> pending = new HashMap<>(pendingByToken);
@@ -492,7 +520,7 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                     }
                 }
             }
-            return new Snapshot(total, maxId, borrowedToday, returnedToday, statuses, months, reflectedTokens);
+            return new Snapshot(total, maxId, borrowedToday, returnedToday, statuses, months, held, reflectedTokens);
         });
         if (snap == null) {
             return;
@@ -502,6 +530,7 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         this.todayReturn = snap.todayReturn();
         System.arraycopy(snap.statusCounts(), 0, this.statusCounts, 0, this.statusCounts.length);
         this.monthCounts = new HashMap<>(snap.monthCounts());
+        this.heldByBook = new HashMap<>(snap.heldByBook());
         this.lastId = snap.maxId();
         this.trackedDay = day;
         this.initialized = true;
@@ -515,11 +544,11 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         this.lastIdleRecheckAtMillis = millisSource.getAsLong();
     }
 
-    private record PendingEvent(long token, EventType type, LocalDate day, long recordId) {
+    private record PendingEvent(long token, EventType type, LocalDate day, long recordId, Long bookId) {
     }
 
     private record Snapshot(long total, long maxId, long todayBorrow, long todayReturn,
-                            long[] statusCounts, Map<String, Long> monthCounts,
+                            long[] statusCounts, Map<String, Long> monthCounts, Map<Long, Long> heldByBook,
                             Set<Long> reflectedTokens) {
     }
 

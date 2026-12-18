@@ -120,7 +120,7 @@ public class FineServiceImpl implements FineService {
             throw new BusinessException("该记录已处理，请刷新后重试");
         }
         // 写穿统计：提交后在借-1、已赔偿+1，不改 todayReturn/total/当月（后续步骤抛异常回滚则不计）
-        borrowStatsTracker.trackCompensate(record.getId());
+        borrowStatsTracker.trackCompensate(record.getId(), record.getBookId());
         // 读者在借数 -1；库存不恢复（破损/遗失，docs/03 约定）
         int userRows = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, record.getUserId())
