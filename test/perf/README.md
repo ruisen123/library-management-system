@@ -10,6 +10,7 @@
 | `bench_audit_rules.py` | 巡检 14 项检查（10 条规则）在万级数据（1 万图书 / 5 万借阅）下的逐条 SQL 耗时；口径为规则 SQL 逐条耗时之和，不是 `/audit/run` 端到端时延 |
 | `bench_api.py` | 单次接口响应与并发容量采样（登录 / 用户列表 / 统计聚合 / 排行 / 在借记录 / 图书关键词检索等） |
 | `verify_audit_rules.py` | 巡检 14 项检查的双向验证（注入 14 类异常应全部检出、4 类合法边界应不误报），对应「14/14 检出、4/4 未误报」 |
+| `stats_consistency.py` | 统计一致性黑盒验证：对比 `/stats/overview`、`/stats/trend`、`/borrow-records` 与数据库实际值；可选 `--external-check` 直接 SQL 变更后验证统计接口在限定时间内收敛（§5） |
 | `perf_common.py` | 上述脚本共用的标准库小工具（项目根定位、分位数/延迟统计、时长解析、环境指纹、结果汇总与报告渲染） |
 
 ## 环境变量
@@ -164,3 +165,51 @@ node test/perf/firstscreen.js --help
 - 未做网络节流/低端设备模拟。
 - 测量的是「生产构建 + 静态服务」的首屏（不测开发服务器 5173）。
 - 样本数少时中位数只代表本次测量；无环境档位含义。
+
+## 5. 统计一致性验证：`stats_consistency.py`
+
+独立黑盒验证工具（仅标准库，复用 `test/_common.py` 的 mysql 客户端探测与账号参数）：只看 HTTP 接口返回与数据库实际值，不依赖后端内部实现（如进程内计数器/缓存），用于确认统计接口口径与 `borrow_record` 事实一致。
+
+**依赖**
+
+- 后端已在运行（默认 `--base-url http://127.0.0.1:8080`，不要用前端端口 5173/8088/9088），且连接的正是 `--db` 指定的专用库；
+- 专用 `*_perf` / `*_test` 数据库（默认 `library_db_perf`，可用 `seed_perf.py` 造数或 `docs/04_数据库设计.sql` 建库）；`--db` 必须以 `_perf` 或 `_test` 结尾，明确拒绝 `library_db`（`--db` 护栏违反时退出码 2）；
+- MySQL 客户端按 `test/_common.py` 现有方式探测；口令取环境变量 `LIBMS_DB_PWD`（本工具默认 `123456`），主机/端口可用 `LIBMS_DB_HOST` / `LIBMS_DB_PORT` 覆盖；登录账号 `admin` / `librarian01`（口令 `123456`，与 `docs/04` 种子一致）；
+- 仅标准库（`urllib` 绕过系统代理直连后端）。
+
+**命令**
+
+```powershell
+python test/perf/stats_consistency.py --base-url http://127.0.0.1:8080 --db library_db_perf
+python test/perf/stats_consistency.py --base-url http://127.0.0.1:8080 --db library_db_perf --external-check
+python test/perf/stats_consistency.py --base-url http://127.0.0.1:8080 --db library_db_perf --external-check --reconcile-wait 45
+```
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--base-url` | `http://127.0.0.1:8080` | 后端地址 |
+| `--db` | `library_db_perf` | 专用库名；必须以 `_perf` 或 `_test` 结尾，禁止 `library_db` |
+| `--external-check` | 关 | 额外执行直接 SQL 变更并轮询收敛（见下） |
+| `--reconcile-wait` | `45` | `--external-check` 每项等待收敛的最长秒数（每 2 秒轮询一次） |
+
+**默认只读检查项**（均以 DB 实际值为准；今天 = Python 本地日期，与同机 JVM 同日）
+
+- `/stats/overview.onBorrow` == `COUNT(*) WHERE status=1`
+- `/stats/overview.todayBorrow` == `COUNT(*) WHERE borrow_date=今天`
+- `/stats/overview.todayReturn` == `COUNT(*) WHERE status=2 AND return_date=今天`
+- `/stats/trend` 的 `values` 合计 == `COUNT(*) WHERE borrow_month >= 窗口起点`（起点 = 今天往前 11 个月的月初，格式 `YYYY-MM`，与后端窗口同源）
+- `GET /borrow-records?page=1&size=10` 的 `total` == `COUNT(*)`
+- `GET /borrow-records?page=1&size=10&status=1|2|3` 的 `total` == `COUNT(*) WHERE status=N`
+
+逐项打印 `[OK]` / `[FAIL]`（附 api 与 db 数值）及 `SUMMARY` 行。默认只读模式只登录（后端写一条 `LOGIN` 审计日志）与 GET 查询，不改业务数据。
+
+**`--external-check` 语义**
+
+在 `try/finally` 中（无论如何都尝试还原）做两类直接 SQL 变更，模拟绕过应用的外部数据变化，然后每 2 秒轮询统计接口，要求**最迟一个对账周期内收敛**到数据库新值（等待上限 `--reconcile-wait` 秒，默认 45 秒）：
+
+1. 选一条 `status=2 AND return_date=今天` 的记录 → `UPDATE return_date=昨天` → 等 `/stats/overview.todayReturn` 收敛到 DB 新值 → 还原原 `return_date` 并校验还原成功（再等接口恢复原值）；找不到候选记录则 `[SKIP]`（不算 FAIL）。
+2. `INSERT` 一条合法 `borrow_record`（`status=1` 在借、`borrow_date=今天`、`due_date=今天+30`、`create_time/update_time=NOW()`）→ 等 `/borrow-records` 的 `total`、`/stats/overview.todayBorrow`、`/stats/trend` 合计同时收敛到 DB 新值 → `DELETE` 该行并校验删除（再等接口恢复一致）；缺少可用 `sys_user` / `book` 行时 `[SKIP]`（不算 FAIL）。
+
+还原失败（UPDATE/DELETE 未生效或校验不符）一律 `[FAIL]`（退出码 1）并打印需人工检查的 SQL 与记录 id。直接改库后统计接口是立即一致还是最迟一个对账周期内一致取决于后端实现；本工具只判定最终是否在等待上限内收敛。
+
+**退出码**：`0` 全部通过；`1` 存在 `[FAIL]`；`2` 参数/环境错误（`--db` 护栏拒绝、`--base-url` 非法、后端不可达、登录失败、mysql 客户端缺失或数据库不可用等）。`--external-check` 的 `[SKIP]` 不影响退出码。
