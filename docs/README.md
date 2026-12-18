@@ -13,7 +13,7 @@
 | 版本升级、数据库迁移补丁、回滚 | [19_升级与迁移.md](19_升级与迁移.md) |
 | 性能要求是什么、怎么在自己机器上测 | [22_性能口径与压测指南.md](22_性能口径与压测指南.md) |
 | 为什么是单体/不做微服务、何时该演进、真实瓶颈 | [23_架构选择与演进路线.md](23_架构选择与演进路线.md) |
-| 参与开发 / 报告安全问题 | [CONTRIBUTING.md](../CONTRIBUTING.md) · [SECURITY.md](../SECURITY.md) |
+| 参与开发 / 行为准则 / 报告安全问题 | [CONTRIBUTING.md](../CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) · [SECURITY.md](../SECURITY.md) |
 | 第三方依赖许可 / 示例素材来源 | [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) · `third-party-licenses/` · [frontend/public/covers/ATTRIBUTION.md](../frontend/public/covers/ATTRIBUTION.md) |
 
 ## 产品与设计文档

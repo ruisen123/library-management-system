@@ -156,7 +156,7 @@ LIBMS_TEST_DB=library_db_test PYTHONIOENCODING=utf-8 python test/run_all.py --br
 | [docs/17_定制指南.md](docs/17_定制指南.md) · [docs/20_如何新增一个模块.md](docs/20_如何新增一个模块.md) · [docs/21_扩展点地图.md](docs/21_扩展点地图.md) | 改规则、加模块、扩展点 |
 | [docs/19_升级与迁移.md](docs/19_升级与迁移.md) | 版本升级、`deploy/sql/` 迁移脚本、回滚 |
 | [docs/22_性能口径与压测指南.md](docs/22_性能口径与压测指南.md) · [docs/23_架构选择与演进路线.md](docs/23_架构选择与演进路线.md) | 性能口径与演进边界 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) | 参与开发与报告安全问题 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [SECURITY.md](SECURITY.md) | 参与开发、行为准则与报告安全问题 |
 | [docs/02](docs/02_系统定义与功能规划.md)–[docs/07](docs/07_前后端联调说明.md) | 需求/业务流程、数据库设计、设计总览、UI 风格、前后端联调 |
 
 ## 目录结构
