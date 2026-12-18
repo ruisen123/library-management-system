@@ -267,11 +267,17 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         return LocalDate.now(clock);
     }
 
+    /** 在锁外做 O(1) 的 MAX(id) 探测（获取连接时绝不持有本类状态锁，避免与提交回调互等） */
+    private long probeMaxId() {
+        return borrowStatsMapper.selectMaxId();
+    }
+
     @Override
     public long totalRecords() {
         LocalDate today = LocalDate.now(clock);
+        long dbMaxId = probeMaxId();
         synchronized (lock) {
-            ensureFreshLocked(today);
+            ensureFreshLocked(today, dbMaxId);
             return totalRecords;
         }
     }
@@ -279,8 +285,9 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     @Override
     public long todayBorrow() {
         LocalDate today = LocalDate.now(clock);
+        long dbMaxId = probeMaxId();
         synchronized (lock) {
-            ensureFreshLocked(today);
+            ensureFreshLocked(today, dbMaxId);
             return todayBorrow;
         }
     }
@@ -288,8 +295,9 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     @Override
     public long todayReturn() {
         LocalDate today = LocalDate.now(clock);
+        long dbMaxId = probeMaxId();
         synchronized (lock) {
-            ensureFreshLocked(today);
+            ensureFreshLocked(today, dbMaxId);
             return todayReturn;
         }
     }
@@ -302,8 +310,9 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     @Override
     public long statusCount(int status) {
         LocalDate today = LocalDate.now(clock);
+        long dbMaxId = probeMaxId();
         synchronized (lock) {
-            ensureFreshLocked(today);
+            ensureFreshLocked(today, dbMaxId);
             return status >= 1 && status <= 3 ? statusCounts[status] : 0L;
         }
     }
@@ -311,22 +320,47 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     @Override
     public Map<String, Long> monthlyBorrowCounts() {
         LocalDate today = LocalDate.now(clock);
+        long dbMaxId = probeMaxId();
         synchronized (lock) {
-            ensureFreshLocked(today);
+            ensureFreshLocked(today, dbMaxId);
             return new HashMap<>(monthCounts);
         }
     }
 
     /**
-     * 读路径新鲜度：dirty / 未初始化 / 跨天 / MAX(id) 变化（外部 INSERT 或库重置）→ 重建；
-     * 正常稳态只多一次 O(1) 的 SELECT COALESCE(MAX(id),0)。不改变 MAX(id) 的外部 UPDATE/DELETE
+     * 读路径新鲜度：dirty / 未初始化 / 跨天 / 库重置或外部 INSERT（见 needsRebuildForMaxId）→ 重建；
+     * 正常稳态只多一次锁外的 O(1) SELECT COALESCE(MAX(id),0)。不改变 MAX(id) 的外部 UPDATE/DELETE
      * 不在读路径收敛（由空闲全量重算周期负责）。
+     * 注意：dbMaxId 的探测必须在 {@code synchronized(lock)} 之外完成——锁内需要连接而连接池被
+     * 等待本锁的提交回调占满时会形成互等超时。
      */
-    private void ensureFreshLocked(LocalDate today) {
-        if (dirtyRebuild || !initialized || !today.equals(trackedDay)
-                || borrowStatsMapper.selectMaxId() != lastId) {
+    private void ensureFreshLocked(LocalDate today, long dbMaxId) {
+        if (dirtyRebuild || !initialized || !today.equals(trackedDay) || needsRebuildForMaxId(dbMaxId)) {
             rebuildLocked(today);
         }
+    }
+
+    /**
+     * MAX(id) 与 lastId 不等的原因判定（调用方持有 lock）：
+     * - 相等：无新行；
+     * - dbMaxId < lastId：库被重置/回退 → 重建；
+     * - dbMaxId > lastId 且 pending 中有该记录 id 的借书事件：本实例已提交但 afterCommit 尚未应用的
+     *   借书，跳过重建（回调马上把 lastId/计数推进），避免在混合写流量下每次借书都误触发全量重建；
+     * - 其他 dbMaxId > lastId：外部 INSERT → 重建。
+     */
+    private boolean needsRebuildForMaxId(long dbMaxId) {
+        if (dbMaxId == lastId) {
+            return false;
+        }
+        if (dbMaxId < lastId) {
+            return true;
+        }
+        for (PendingEvent e : pendingByToken.values()) {
+            if (e.recordId() == dbMaxId) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // ======================= 初始化 / 外部变更 / 对账 =======================
@@ -354,11 +388,11 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     /** 执行一轮对账（定时任务与测试可直接调用） */
     public void reconcile() {
         LocalDate today = LocalDate.now(clock);
+        // 锁外探测：获取连接时不持有状态锁（避免与等待锁的提交回调互等；20 并发 / Hikari 池 10 的场景）
+        long dbMaxId = probeMaxId();
         synchronized (lock) {
-            // MAX(id) 走主索引 O(1)；放在锁内与增量应用（同样持锁更新 lastId）比较，避免并发写造成误判
-            long dbMaxId = borrowStatsMapper.selectMaxId();
-            if (dirtyRebuild || !initialized || !today.equals(trackedDay) || dbMaxId != lastId) {
-                // dirty / 未初始化 / 跨天 / 外部插入（MAX(id) 与 lastId 不一致）或库被重置：安全重建
+            if (dirtyRebuild || !initialized || !today.equals(trackedDay) || needsRebuildForMaxId(dbMaxId)) {
+                // dirty / 未初始化 / 跨天 / 外部 INSERT / 库被重置：安全重建
                 rebuildLocked(today);
                 return;
             }
