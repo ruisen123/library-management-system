@@ -16,6 +16,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
+import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
@@ -25,6 +31,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,6 +61,9 @@ class PhoneUniqueIndexIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private DataSource dataSource;
 
     @BeforeEach
     void resetDb() {
@@ -87,6 +97,42 @@ class PhoneUniqueIndexIntegrationTest {
             cur = cur.getCause();
         }
         return sb.toString();
+    }
+
+    private static Path phoneUniqueMigrationSql() {
+        Path fromBackend = Path.of("..", "deploy", "sql", "2026-12-18_phone_unique.sql").toAbsolutePath().normalize();
+        if (Files.isRegularFile(fromBackend)) {
+            return fromBackend;
+        }
+        Path fromRoot = Path.of("deploy", "sql", "2026-12-18_phone_unique.sql").toAbsolutePath().normalize();
+        if (Files.isRegularFile(fromRoot)) {
+            return fromRoot;
+        }
+        throw new IllegalStateException("找不到迁移脚本 deploy/sql/2026-12-18_phone_unique.sql（cwd="
+                + Path.of("").toAbsolutePath() + "）");
+    }
+
+    /**
+     * 在当前测试库上执行迁移脚本 deploy/sql/2026-12-18_phone_unique.sql：
+     * 跳过脚本的 USE library_db（JDBC 连接已在测试库上），去掉 DELIMITER 指令后建存储过程并 CALL。
+     */
+    private void runPhoneUniqueMigrationScript() throws Exception {
+        String sql = Files.readString(phoneUniqueMigrationSql(), StandardCharsets.UTF_8);
+        int procStart = sql.indexOf("CREATE PROCEDURE `libms_apply_phone_unique`()");
+        int procEnd = sql.indexOf("END$$", procStart);
+        if (procStart < 0 || procEnd < 0) {
+            throw new IllegalStateException("迁移脚本结构变化：找不到 libms_apply_phone_unique 存储过程体");
+        }
+        String createProc = sql.substring(procStart, procEnd) + "END";
+        try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
+            st.execute("DROP PROCEDURE IF EXISTS `libms_apply_phone_unique`");
+            st.execute(createProc);
+            try {
+                st.execute("CALL `libms_apply_phone_unique`()");
+            } finally {
+                st.execute("DROP PROCEDURE IF EXISTS `libms_apply_phone_unique`");
+            }
+        }
     }
 
     private int activeCountByPhone(String phone) {
@@ -209,5 +255,57 @@ class PhoneUniqueIndexIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    @DisplayName("迁移脚本规范化：空白手机号归一 NULL、首尾空白去空格，重复执行幂等")
+    void migrationScript_normalizesBlankAndTrimmedPhones() throws Exception {
+        // 模拟迁移前的存量脏数据：全空白手机号与前后带空白的合法手机号（互不冲突，可直接写入）
+        jdbc.update("INSERT INTO sys_user (username, password, real_name, role, gender, phone) "
+                + "VALUES ('legacy_blank_phone', 'x', '存量空白手机号', 'READER', 0, '   ')");
+        jdbc.update("INSERT INTO sys_user (username, password, real_name, role, gender, phone) "
+                + "VALUES ('legacy_trim_phone', 'x', '存量带空白手机号', 'READER', 0, ' 13911112222 ')");
+
+        runPhoneUniqueMigrationScript();
+
+        assertNull(jdbc.queryForObject(
+                        "SELECT phone FROM sys_user WHERE username = 'legacy_blank_phone' AND deleted = 0", String.class),
+                "空白手机号应被迁移脚本归一为 NULL（不参与唯一约束）");
+        assertEquals("13911112222", jdbc.queryForObject(
+                        "SELECT phone FROM sys_user WHERE username = 'legacy_trim_phone' AND deleted = 0", String.class),
+                "带首尾空白的手机号应被去空白");
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                        + "AND TABLE_NAME = 'sys_user' AND COLUMN_NAME = 'uk_phone'", Integer.class).intValue(),
+                "生成列 uk_phone 应存在且唯一");
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+                        + "AND TABLE_NAME = 'sys_user' AND INDEX_NAME = 'uk_sys_user_phone'", Integer.class).intValue(),
+                "唯一索引 uk_sys_user_phone 应存在且唯一");
+
+        // 幂等：再执行一次不报错、结果不变
+        runPhoneUniqueMigrationScript();
+        assertNull(jdbc.queryForObject(
+                "SELECT phone FROM sys_user WHERE username = 'legacy_blank_phone' AND deleted = 0", String.class));
+        assertEquals("13911112222", jdbc.queryForObject(
+                "SELECT phone FROM sys_user WHERE username = 'legacy_trim_phone' AND deleted = 0", String.class));
+    }
+
+    @Test
+    @DisplayName("迁移脚本查重：去空白后与现有手机号重复时中止，且不改动任何存量")
+    void migrationScript_abortsWhenTrimmedPhoneDuplicates() {
+        jdbc.update("INSERT INTO sys_user (username, password, real_name, role, gender, phone) "
+                + "VALUES ('legacy_trim_dup', 'x', '去空白后重复', 'READER', 0, ' 13911112222 ')");
+        jdbc.update("INSERT INTO sys_user (username, password, real_name, role, gender, phone) "
+                + "VALUES ('legacy_plain', 'x', '已存在手机号', 'READER', 0, '13911112222')");
+
+        Exception ex = assertThrows(Exception.class, this::runPhoneUniqueMigrationScript);
+        assertTrue(messageChain(ex).contains("存在重复手机号"),
+                "应按 TRIM 后查重并 SIGNAL 中止，实际：" + messageChain(ex));
+        // 查重在规范化之前执行：两行原样保留（带前导空格的那行未被去空白）
+        assertEquals(" 13911112222 ", jdbc.queryForObject(
+                "SELECT phone FROM sys_user WHERE username = 'legacy_trim_dup' AND deleted = 0", String.class));
+        assertEquals("13911112222", jdbc.queryForObject(
+                "SELECT phone FROM sys_user WHERE username = 'legacy_plain' AND deleted = 0", String.class));
     }
 }

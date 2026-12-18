@@ -77,7 +77,7 @@ curl -X POST http://localhost:8080/auth/login \
 ## 测试
 
 ```bash
-mvn test                                   # 全部 168 项：50 项纯逻辑单测 + 118 项核心服务集成测试
+mvn test                                   # 全部 170 项：50 项纯逻辑单测 + 120 项核心服务集成测试
 mvn test -Dtest='!*IntegrationTest'        # 只跑 50 项纯逻辑单测（不需要 MySQL）
 ```
 

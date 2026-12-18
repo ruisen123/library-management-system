@@ -11,6 +11,7 @@
 | `bench_api.py` | 单次接口响应与并发容量采样（登录 / 用户列表 / 统计聚合 / 排行 / 在借记录 / 图书关键词检索等） |
 | `verify_audit_rules.py` | 巡检 14 项检查的双向验证（注入 14 类异常应全部检出、4 类合法边界应不误报），对应「14/14 检出、4/4 未误报」 |
 | `stats_consistency.py` | 统计一致性黑盒验证：对比 `/stats/overview`、`/stats/trend`、`/borrow-records` 与数据库实际值；可选 `--external-check` 直接 SQL 变更后验证统计接口在限定时间内收敛（§5） |
+| `test_run_perf_fines_faults.py` | `run_perf.py --writes-fines` 写子任务 `run_fines_cycle` 的故障分支单测（mock 后端，不联网/不写库；标准库 `unittest`，6 用例 16 断言；专项单测，不注册进 `run_all.py`、不改变 20 套件 612 项口径）：`python test/perf/test_run_perf_fines_faults.py` |
 | `perf_common.py` | 上述脚本共用的标准库小工具（项目根定位、分位数/延迟统计、时长解析、环境指纹、结果汇总与报告渲染） |
 
 ## 环境变量

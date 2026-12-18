@@ -56,7 +56,7 @@ LibMS 是一个个人开源项目（源自个人毕业设计）：**欢迎 Issue
 
 - [ ] 改动目的与影响面（接口/表/前端/配置/文档）
 - [ ] 行为是否变化；若变化，有无迁移说明/文档同步
-- [ ] 跑过的测试与结果（如：`mvn -B test` 168/168；`npm run lint:check` 0/0；`npm run test:unit` 19/19；`npm run build` 通过；全量 20/20 612 + 专项 4/4 65、0 SKIP）
+- [ ] 跑过的测试与结果（如：`mvn -B test` 170/170；`npm run lint:check` 0/0；`npm run test:unit` 31/31；`npm run build` 通过；全量 20/20 612 + 专项 4/4 65、0 SKIP）
 - [ ] **性能复核**：改了后端统计/计数、索引/表结构、连接池/事务/配置/依赖时，说明按 [docs/22 §5.5](docs/22_性能口径与压测指南.md) 跑过哪些性能测试（如 `run_perf.py --profile light/medium`、相关写模式或 30 分钟 soak）及环境/数据档/结果，或说明为何不需要
 - [ ] 文档：改了规则→docs/17；改了扩展点/新模块→docs/21/docs/16；改了结构期望→`test/ci_structure_check.py`
 - [ ] 没有提交密钥/`.env`/真实个人信息
