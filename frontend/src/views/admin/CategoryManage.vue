@@ -22,7 +22,7 @@
         <el-table-column label="操作" width="110">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="removeCategory(row)">删除</el-button>
+            <el-button link type="danger" @click="removeRow(row)">删除</el-button>
           </template>
         </el-table-column>
         <template #empty>
@@ -58,80 +58,20 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
-import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { listCategories, addCategory, updateCategory, deleteCategory } from '@/api/category'
-import { msg } from '@/utils/message'
+import { useCrudPage } from '@/composables/useCrudPage'
 
-const loading = ref(false)
-const saving = ref(false)
-const list = ref([])
-const formRef = ref()
-const dialog = reactive({ visible: false, form: {} })
+const { loading, saving, list, formRef, dialog, openDialog, save, removeRow } = useCrudPage({
+  fetchList: listCategories,
+  create: addCategory,
+  update: updateCategory,
+  remove: (row) => deleteCategory(row.id),
+  emptyForm: () => ({ name: '', sort: 1 }),
+  entityLabel: '分类'
+})
 
 const rules = {
   name: [{ required: true, message: '请输入分类名称', trigger: 'blur' }]
 }
-
-async function loadList() {
-  loading.value = true
-  try {
-    const res = await listCategories()
-    list.value = res.data
-  } catch (e) {
-    // 拦截器已提示
-  } finally {
-    loading.value = false
-  }
-}
-
-function openDialog(row) {
-  if (row) {
-    dialog.form = { ...row }
-  } else {
-    dialog.form = { id: null, name: '', sort: 1 }
-  }
-  dialog.visible = true
-}
-
-async function save() {
-  try {
-    await formRef.value.validate()
-  } catch (e) {
-    return // 校验未通过
-  }
-  saving.value = true
-  try {
-    if (dialog.form.id) {
-      await updateCategory(dialog.form.id, dialog.form)
-      msg.success('保存成功')
-    } else {
-      await addCategory(dialog.form)
-      msg.success('新增成功')
-    }
-    dialog.visible = false
-    loadList()
-  } finally {
-    saving.value = false
-  }
-}
-
-async function removeCategory(row) {
-  try {
-    await ElMessageBox.confirm(`确定删除分类「${row.name}」吗？删除后不可恢复。`, '删除确认', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      confirmButtonClass: 'el-button--danger',
-      cancelButtonText: '取消'
-    })
-  } catch (e) {
-    return // 用户取消
-  }
-  await deleteCategory(row.id)
-  msg.success('删除成功')
-  loadList()
-}
-
-loadList()
 </script>

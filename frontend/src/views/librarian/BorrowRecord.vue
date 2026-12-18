@@ -80,17 +80,12 @@
               />
             </template>
           </el-table>
-          <div class="pager">
-            <el-pagination
-              v-model:current-page="query.page"
-              v-model:page-size="query.size"
-              :total="total"
-              :page-sizes="[10, 20, 50]"
-              layout="total, sizes, prev, pager, next"
-              @current-change="loadList"
-              @size-change="loadList"
-            />
-          </div>
+          <AppPager
+            v-model:current-page="query.page"
+            v-model:page-size="query.size"
+            :total="total"
+            @change="loadList"
+          />
         </el-tab-pane>
 
         <!-- ============ 预约队列 ============ -->
@@ -173,17 +168,12 @@
               />
             </template>
           </el-table>
-          <div class="pager">
-            <el-pagination
-              v-model:current-page="rQuery.page"
-              v-model:page-size="rQuery.size"
-              :total="reservationTotal"
-              :page-sizes="[10, 20, 50]"
-              layout="total, sizes, prev, pager, next"
-              @current-change="loadReservations"
-              @size-change="loadReservations"
-            />
-          </div>
+          <AppPager
+            v-model:current-page="rQuery.page"
+            v-model:page-size="rQuery.size"
+            :total="reservationTotal"
+            @change="loadReservations"
+          />
         </el-tab-pane>
       </el-tabs>
     </div>
@@ -191,9 +181,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
+import { ref, computed } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import AppPager from '@/components/AppPager.vue'
 import { listBorrowRecords } from '@/api/borrow'
 import { listReservations, expireReservations } from '@/api/reservation'
 import {
@@ -204,80 +195,54 @@ import {
 } from '@/utils/dict'
 import { useUserStore } from '@/stores/user'
 import { msg } from '@/utils/message'
+import { usePagedList } from '@/composables/usePagedList'
 
 const userStore = useUserStore()
 const isAdmin = computed(() => userStore.role === 'ADMIN')
 
 const tab = ref('records')
-const loading = ref(false)
-const list = ref([])
-const total = ref(0)
-const query = reactive({ page: 1, size: 10, keyword: '', status: '' })
 // 借出日期范围（docs/03：状态/日期筛选）
 const dateRange = ref([])
 
-async function loadList() {
-  loading.value = true
-  try {
-    const params = { page: query.page, size: query.size }
-    if (query.keyword) params.keyword = query.keyword
-    if (query.status !== '') params.status = query.status
+const { loading, list, total, query, loadList, resetQuery } = usePagedList(listBorrowRecords, {
+  initialQuery: { keyword: '', status: '' },
+  buildParams: (q) => {
+    const params = {}
+    if (q.keyword) params.keyword = q.keyword
+    if (q.status !== '') params.status = q.status
     if (dateRange.value && dateRange.value.length === 2) {
       params.startDate = dateRange.value[0]
       params.endDate = dateRange.value[1]
     }
-    const res = await listBorrowRecords(params)
-    list.value = res.data.records
-    total.value = res.data.total
-  } catch (e) {
-    // 拦截器已提示
-  } finally {
-    loading.value = false
+    return params
+  },
+  onReset: () => {
+    dateRange.value = []
   }
-}
-
-function resetQuery() {
-  query.keyword = ''
-  query.status = ''
-  query.page = 1
-  dateRange.value = []
-  loadList()
-}
+})
 
 // —— 预约队列 ——
-const reservationLoading = ref(false)
-const reservationList = ref([])
-const reservationTotal = ref(0)
 const expiring = ref(false)
-const rQuery = reactive({ page: 1, size: 10, keyword: '', status: '' })
+const {
+  list: reservationList,
+  total: reservationTotal,
+  query: rQuery,
+  loadList: loadReservations,
+  resetQuery: resetReservationQuery
+} = usePagedList(listReservations, {
+  initialQuery: { keyword: '', status: '' },
+  buildParams: (q) => {
+    const params = {}
+    if (q.keyword) params.keyword = q.keyword
+    if (q.status !== '') params.status = q.status
+    return params
+  },
+  immediate: false,
+  clearOnError: true
+})
 
 function reservationTagType(status) {
   return { 1: 'warning', 2: 'success', 3: 'info', 4: 'info', 5: 'danger' }[status] || 'info'
-}
-
-async function loadReservations() {
-  reservationLoading.value = true
-  try {
-    const params = { page: rQuery.page, size: rQuery.size }
-    if (rQuery.keyword) params.keyword = rQuery.keyword
-    if (rQuery.status !== '') params.status = rQuery.status
-    const res = await listReservations(params)
-    reservationList.value = res.data.records || []
-    reservationTotal.value = Number(res.data.total || 0)
-  } catch (e) {
-    // 拦截器已提示
-    reservationList.value = []
-    reservationTotal.value = 0
-  } finally {
-    reservationLoading.value = false
-  }
-}
-
-function resetReservationQuery() {
-  rQuery.keyword = ''
-  rQuery.status = ''
-  rQuery.page = 1
-  loadReservations()
 }
 
 async function doExpire() {
@@ -308,6 +273,4 @@ function onTabChange(name) {
     loadReservations()
   }
 }
-
-loadList()
 </script>

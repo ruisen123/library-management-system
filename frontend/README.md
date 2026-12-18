@@ -10,7 +10,7 @@ npm run dev        # 启动开发服务器 http://localhost:5173
 npm run build      # 生产构建
 npm run lint       # ESLint 校验 + 自动修复
 npm run lint:check # ESLint 只检查（CI 门禁，0 error 通过）
-npm run test:unit  # Vitest 单元测试（dict / download / user store，19 项）
+npm run test:unit  # Vitest 单元测试（dict / download / user store / usePagedList / useCrudPage，31 项）
 npm run format     # Prettier 格式化
 ```
 
@@ -30,7 +30,8 @@ npm run format     # Prettier 格式化
 ```
 src/
 ├── api/              # 接口封装（auth/user/book/category/publisher/borrow/fine/stats/notice/log/profile/rule/audit/reservation/notification，共 15 个）
-├── components/       # 公共组件（layout/ 等；原列的 Loading.vue 不存在，2026-10-24 R3 核实后删除该名）
+├── components/       # 公共组件（layout/、AppPager 统一分页条等；原列的 Loading.vue 不存在，2026-10-24 R3 核实后删除该名）
+├── composables/      # 公共组合式函数（usePagedList 分页列表 / useCrudPage 标准 CRUD 页）
 ├── router/           # 路由与权限守卫（三角色 + addRoute 动态路由，按钮级权限经模板 v-if）
 ├── stores/           # Pinia 状态（user.js）
 ├── styles/           # 全局样式（Element Plus 主色定制）

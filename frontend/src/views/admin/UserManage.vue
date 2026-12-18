@@ -110,17 +110,12 @@
               />
             </template>
           </el-table>
-          <div class="pager">
-            <el-pagination
-              v-model:current-page="query.page"
-              v-model:page-size="query.size"
-              :total="total"
-              :page-sizes="[10, 20, 50]"
-              layout="total, sizes, prev, pager, next"
-              @current-change="loadList"
-              @size-change="loadList"
-            />
-          </div>
+          <AppPager
+            v-model:current-page="query.page"
+            v-model:page-size="query.size"
+            :total="total"
+            @change="loadList"
+          />
         </el-tab-pane>
 
         <!-- ============ 管理员账号 ============ -->
@@ -274,6 +269,7 @@
 import { ref, reactive, computed } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import AppPager from '@/components/AppPager.vue'
 import { listUsers, addUser, updateUser, toggleUserStatus, resetPassword } from '@/api/user'
 import { msg } from '@/utils/message'
 import { genderText, userStatusText, roleText } from '@/utils/dict'

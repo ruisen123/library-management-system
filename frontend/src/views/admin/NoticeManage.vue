@@ -62,7 +62,7 @@
             >
             <el-button v-else link type="success" @click="toggleStatus(row)">发布</el-button>
             <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="removeNotice(row)">删除</el-button>
+            <el-button link type="danger" @click="removeRow(row)">删除</el-button>
           </template>
         </el-table-column>
         <template #empty>
@@ -77,17 +77,12 @@
           />
         </template>
       </el-table>
-      <div class="pager">
-        <el-pagination
-          v-model:current-page="query.page"
-          v-model:page-size="query.size"
-          :total="total"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next"
-          @current-change="loadList"
-          @size-change="loadList"
-        />
-      </div>
+      <AppPager
+        v-model:current-page="query.page"
+        v-model:page-size="query.size"
+        :total="total"
+        @change="loadList"
+      />
     </div>
 
     <!-- 读者查看公告全文 -->
@@ -129,13 +124,15 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
+import { reactive, computed } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import AppPager from '@/components/AppPager.vue'
 import { listNotices, addNotice, updateNotice, deleteNotice } from '@/api/notice'
 import { msg } from '@/utils/message'
 import { noticeStatusText } from '@/utils/dict'
 import { useUserStore } from '@/stores/user'
+import { useCrudPage } from '@/composables/useCrudPage'
 
 const userStore = useUserStore()
 // 三角色共用一个路由：管理员=全功能、馆员=可发布但只能看、读者=纯只读
@@ -154,69 +151,39 @@ function openView(row) {
   viewDialog.visible = true
 }
 
-const loading = ref(false)
-const saving = ref(false)
-const list = ref([])
-const total = ref(0)
-const formRef = ref()
-const query = reactive({ page: 1, size: 10, status: '' })
-const dialog = reactive({ visible: false, form: {} })
+const {
+  loading,
+  saving,
+  list,
+  total,
+  query,
+  formRef,
+  dialog,
+  loadList,
+  resetQuery,
+  openDialog,
+  save,
+  removeRow
+} = useCrudPage({
+  fetchList: listNotices,
+  create: (form) => addNotice({ title: form.title, content: form.content }),
+  update: (id, form) => updateNotice(id, { title: form.title, content: form.content }),
+  remove: (row) => deleteNotice(row.id),
+  emptyForm: () => ({ title: '', content: '' }),
+  entityLabel: '公告',
+  rowName: (row) => row.title,
+  initialQuery: { page: 1, size: 10, status: '' },
+  buildParams: (q) => {
+    const params = {}
+    if (q.status !== '' && q.status != null) params.status = q.status
+    return params
+  },
+  messages: { create: '发布成功' }
+})
 
 const rules = {
   title: [{ required: true, message: '请输入公告标题', trigger: 'blur' }],
   content: [{ required: true, message: '请输入公告内容', trigger: 'blur' }]
-}
-
-async function loadList() {
-  loading.value = true
-  try {
-    const params = { page: query.page, size: query.size }
-    if (query.status !== '' && query.status != null) params.status = query.status
-    const res = await listNotices(params)
-    list.value = res.data.records
-    total.value = res.data.total
-  } catch (e) {
-    // 拦截器已提示
-  } finally {
-    loading.value = false
-  }
-}
-
-function resetQuery() {
-  query.status = ''
-  query.page = 1
-  loadList()
-}
-
-function openDialog(row) {
-  if (row) {
-    dialog.form = { ...row }
-  } else {
-    dialog.form = { id: null, title: '', content: '' }
-  }
-  dialog.visible = true
-}
-
-async function save() {
-  try {
-    await formRef.value.validate()
-  } catch (e) {
-    return // 校验未通过
-  }
-  saving.value = true
-  try {
-    if (dialog.form.id) {
-      await updateNotice(dialog.form.id, { title: dialog.form.title, content: dialog.form.content })
-      msg.success('保存成功')
-    } else {
-      await addNotice({ title: dialog.form.title, content: dialog.form.content })
-      msg.success('发布成功')
-    }
-    dialog.visible = false
-    loadList()
-  } finally {
-    saving.value = false
-  }
 }
 
 async function toggleStatus(row) {
@@ -235,24 +202,6 @@ async function toggleStatus(row) {
   msg.success(target === 1 ? '已发布该公告' : '已撤回该公告')
   loadList()
 }
-
-async function removeNotice(row) {
-  try {
-    await ElMessageBox.confirm(`确定删除公告「${row.title}」吗？删除后不可恢复。`, '删除确认', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      confirmButtonClass: 'el-button--danger',
-      cancelButtonText: '取消'
-    })
-  } catch (e) {
-    return // 用户取消
-  }
-  await deleteNotice(row.id)
-  msg.success('删除成功')
-  loadList()
-}
-
-loadList()
 </script>
 
 <style scoped>

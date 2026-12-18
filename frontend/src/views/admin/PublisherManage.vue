@@ -23,7 +23,7 @@
         <el-table-column label="操作" width="110">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="removePublisher(row)">删除</el-button>
+            <el-button link type="danger" @click="removeRow(row)">删除</el-button>
           </template>
         </el-table-column>
         <template #empty>
@@ -62,80 +62,20 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
-import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { listPublishers, addPublisher, updatePublisher, deletePublisher } from '@/api/publisher'
-import { msg } from '@/utils/message'
+import { useCrudPage } from '@/composables/useCrudPage'
 
-const loading = ref(false)
-const saving = ref(false)
-const list = ref([])
-const formRef = ref()
-const dialog = reactive({ visible: false, form: {} })
+const { loading, saving, list, formRef, dialog, openDialog, save, removeRow } = useCrudPage({
+  fetchList: listPublishers,
+  create: addPublisher,
+  update: updatePublisher,
+  remove: (row) => deletePublisher(row.id),
+  emptyForm: () => ({ name: '', contact: '', address: '' }),
+  entityLabel: '出版社'
+})
 
 const rules = {
   name: [{ required: true, message: '请输入出版社名称', trigger: 'blur' }]
 }
-
-async function loadList() {
-  loading.value = true
-  try {
-    const res = await listPublishers()
-    list.value = res.data
-  } catch (e) {
-    // 拦截器已提示
-  } finally {
-    loading.value = false
-  }
-}
-
-function openDialog(row) {
-  if (row) {
-    dialog.form = { ...row }
-  } else {
-    dialog.form = { id: null, name: '', contact: '', address: '' }
-  }
-  dialog.visible = true
-}
-
-async function save() {
-  try {
-    await formRef.value.validate()
-  } catch (e) {
-    return // 校验未通过
-  }
-  saving.value = true
-  try {
-    if (dialog.form.id) {
-      await updatePublisher(dialog.form.id, dialog.form)
-      msg.success('保存成功')
-    } else {
-      await addPublisher(dialog.form)
-      msg.success('新增成功')
-    }
-    dialog.visible = false
-    loadList()
-  } finally {
-    saving.value = false
-  }
-}
-
-async function removePublisher(row) {
-  try {
-    await ElMessageBox.confirm(`确定删除出版社「${row.name}」吗？删除后不可恢复。`, '删除确认', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      confirmButtonClass: 'el-button--danger',
-      cancelButtonText: '取消'
-    })
-  } catch (e) {
-    return // 用户取消
-  }
-  await deletePublisher(row.id)
-  msg.success('删除成功')
-  loadList()
-}
-
-loadList()
 </script>

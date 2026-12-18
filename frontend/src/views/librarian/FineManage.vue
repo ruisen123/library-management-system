@@ -76,57 +76,36 @@
         </template>
       </el-table>
 
-      <div class="pager">
-        <el-pagination
-          v-model:current-page="query.page"
-          v-model:page-size="query.size"
-          :total="total"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next"
-          @current-change="loadList"
-          @size-change="loadList"
-        />
-      </div>
+      <AppPager
+        v-model:current-page="query.page"
+        v-model:page-size="query.size"
+        :total="total"
+        @change="loadList"
+      />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import AppPager from '@/components/AppPager.vue'
 import { listFines, payFine } from '@/api/fine'
 import { msg } from '@/utils/message'
 import { fineTypeText, fineStatusText } from '@/utils/dict'
+import { usePagedList } from '@/composables/usePagedList'
 
-const loading = ref(false)
-const list = ref([])
-const total = ref(0)
-const query = reactive({ page: 1, size: 10, status: '' })
+const { loading, list, total, query, loadList, resetQuery } = usePagedList(listFines, {
+  initialQuery: { status: '' },
+  buildParams: (q) => {
+    const params = {}
+    if (q.status !== '' && q.status != null) params.status = q.status
+    return params
+  }
+})
 
 function fineTypeTag(type) {
   return { 1: 'warning', 2: 'danger', 3: 'danger' }[type] || 'danger'
-}
-
-async function loadList() {
-  loading.value = true
-  try {
-    const params = { page: query.page, size: query.size }
-    if (query.status !== '' && query.status != null) params.status = query.status
-    const res = await listFines(params)
-    list.value = res.data.records
-    total.value = res.data.total
-  } catch (e) {
-    // 拦截器已提示
-  } finally {
-    loading.value = false
-  }
-}
-
-function resetQuery() {
-  query.status = ''
-  query.page = 1
-  loadList()
 }
 
 async function doPay(row) {
@@ -147,8 +126,6 @@ async function doPay(row) {
     return
   }
 }
-
-loadList()
 </script>
 
 <style scoped>

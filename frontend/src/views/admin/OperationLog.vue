@@ -49,30 +49,30 @@
         </template>
       </el-table>
 
-      <div class="pager">
-        <el-pagination
-          v-model:current-page="query.page"
-          v-model:page-size="query.size"
-          :total="total"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next"
-          @current-change="loadList"
-          @size-change="loadList"
-        />
-      </div>
+      <AppPager
+        v-model:current-page="query.page"
+        v-model:page-size="query.size"
+        :total="total"
+        @change="loadList"
+      />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
-import { listLogs } from '@/api/log'
 import PageHeader from '@/components/layout/PageHeader.vue'
+import AppPager from '@/components/AppPager.vue'
+import { listLogs } from '@/api/log'
+import { usePagedList } from '@/composables/usePagedList'
 
-const loading = ref(false)
-const list = ref([])
-const total = ref(0)
-const query = reactive({ page: 1, size: 10, keyword: '' })
+const { loading, list, total, query, loadList, resetQuery } = usePagedList(listLogs, {
+  initialQuery: { keyword: '' },
+  buildParams: (q) => {
+    const params = {}
+    if (q.keyword) params.keyword = q.keyword
+    return params
+  }
+})
 
 // 操作类型映射：与后端实际写出的 34 种类型一一对应（2026-12-08 按 backend 全量 grep 核对）
 // 覆盖范围：AuthServiceImpl / BookServiceImpl / UserServiceImpl / CategoryServiceImpl /
@@ -127,26 +127,4 @@ const OP_MAP = {
 }
 const opText = (o) => OP_MAP[o] || o || ''
 
-async function loadList() {
-  loading.value = true
-  try {
-    const params = { page: query.page, size: query.size }
-    if (query.keyword) params.keyword = query.keyword
-    const res = await listLogs(params)
-    list.value = res.data.records
-    total.value = res.data.total
-  } catch (e) {
-    // 拦截器已提示
-  } finally {
-    loading.value = false
-  }
-}
-
-function resetQuery() {
-  query.keyword = ''
-  query.page = 1
-  loadList()
-}
-
-loadList()
 </script>
