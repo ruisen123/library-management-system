@@ -127,10 +127,13 @@ libms:
     max-borrow: ${LIBMS_RULES_MAX_BORROW:5}            # 读者未单独设置 borrow_limit 时的默认可借上限（册）
     fine-per-day: ${LIBMS_RULES_FINE_PER_DAY:0.5}      # 逾期罚金单价（元/天）；巡检 R8 同源
     ready-hold-days: ${LIBMS_RULES_READY_HOLD_DAYS:7}  # 预约到书后保留天数
-  # 写穿统计计数器（BorrowStatsTracker）静默对账周期：
-  # 空闲时全量重算收敛外部直接改库；MAX(id) 不一致（外部插入/库重置）时立即安全重建
+  # 写穿统计计数器（BorrowStatsTracker）：
+  # reconcile-ms：定时对账周期；MAX(id) 不一致（外部插入/库重置）/dirty/跨天时立即安全重建；
+  # idle-recheck-ms：空闲全量重算间隔（无写入、无在途事件且距上次写入/上次全量重建均达到该间隔，
+  #   才重算以收敛不改变 MAX(id) 的外部 UPDATE/DELETE；持续写入期间延后）
   stats:
     reconcile-ms: ${LIBMS_STATS_RECONCILE_MS:30000}
+    idle-recheck-ms: ${LIBMS_STATS_IDLE_RECHECK_MS:60000}
 
 # ---- CORS 跨域（生产收紧：仅允许配置的前端来源携带凭证，默认开发端口）----
 cors:

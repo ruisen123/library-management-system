@@ -19,6 +19,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
 import java.sql.Date;
+import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 跨天测试：通过测试作用域的 Clock Bean 注入可变时钟（生产默认 Clock.systemDefaultZone()，
@@ -93,7 +95,19 @@ class BorrowStatsCrossDayIntegrationTest {
         TestDb.reset();
         UserContext.set(new LoginUser(2L, "librarian01", "王采编", "LIBRARIAN"));
         tracker.reconcile();
-        tracker.reconcile();
+        tracker.reconcileIdleNow();
+    }
+
+    private static boolean booleanField(BorrowStatsTracker target, String name) throws Exception {
+        Field f = BorrowStatsTracker.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.getBoolean(target);
+    }
+
+    private static long longField(BorrowStatsTracker target, String name) throws Exception {
+        Field f = BorrowStatsTracker.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.getLong(target);
     }
 
     @AfterEach
@@ -157,8 +171,8 @@ class BorrowStatsCrossDayIntegrationTest {
     }
 
     @Test
-    @DisplayName("跨天后的首笔写入（尚无读触发跨天）在 afterCommit 内重建，计数与 DB 仍逐项一致")
-    void firstWriteAfterMidnight_rebuildsInAfterCommit() {
+    @DisplayName("跨天后首笔写入：afterCommit 只标 dirty 不重建/不增量，下一次读触发重建且不双计")
+    void firstWriteAfterMidnight_marksDirtyThenNextReadRebuilds() throws Exception {
         LocalDate day1 = LocalDate.now();
         BorrowRecord rec1 = borrowService.borrow(3L, 5L);
         assertEquals(1, tracker.todayBorrow());
@@ -168,12 +182,19 @@ class BorrowStatsCrossDayIntegrationTest {
         clock.setDate(day2); // 仅推进 Clock，不调用任何 tracker 读接口
 
         // 业务服务仍按系统时钟写 borrow_date=day1，而 tracker 以 Clock 的 day2 为“今日”：
-        // afterCommit 内发现跨天 → REQUIRES_NEW 快照重建（快照包含本笔已提交行并记入 skipIds）→ 不双计
+        // afterCommit 内发现跨天 → 不重建、不增量，只标记 dirtyRebuild=true（下一次读再重建）
         BorrowRecord rec2 = borrowService.borrow(3L, 2L);
+        assertTrue(booleanField(tracker, "dirtyRebuild"), "跨天写入的 afterCommit 只标 dirty");
+        assertEquals(9, longField(tracker, "totalRecords"), "dirty 期间不得增量 total");
+        assertEquals(1, longField(tracker, "todayBorrow"), "dirty 期间不得增量 todayBorrow");
+
+        // 下一次读触发重建：快照包含两笔已提交行，计入一次且不会被回调重复计数
         assertEquals(10, tracker.totalRecords());
         assertEquals(6, tracker.onBorrow()); // 种子 4 + 两笔新借
         assertEquals(0, tracker.todayBorrow()); // day2 无借出（新行 borrow_date=day1）
+        assertTrue(!booleanField(tracker, "dirtyRebuild"), "重建后 dirty 清除");
         assertMatchesDb(day2);
+        assertEquals(10, tracker.totalRecords(), "重复读取不得双计");
         assertEquals(2, sqlCount("SELECT COUNT(*) FROM borrow_record WHERE id IN (?, ?)", rec1.getId(), rec2.getId()));
     }
 }

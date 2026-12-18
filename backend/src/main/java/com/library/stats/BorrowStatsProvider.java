@@ -8,7 +8,10 @@ import java.util.Map;
  * （总览 onBorrow/todayBorrow/todayReturn、近 12 个月趋势、借阅记录无筛选分页 total）。
  *
  * 单实例假设（与登录黑名单/注册限流同口径）：进程重启后从 DB 重建；多实例不支持。
- * 外部直接 SQL 修改 borrow_record 后最迟一个对账周期（默认 30s）生效。
+ * 外部直接 SQL 修改 borrow_record 的收敛语义：
+ * - 外部 INSERT 使 MAX(id) 变化或库被重置：下一次读立即重建；下一轮定时对账（默认约 30s 内）也会重建；
+ * - 不改变 MAX(id) 的外部 UPDATE/DELETE：仅在无写入流量时的空闲全量重算周期内收敛
+ *   （默认 idleRecheckMs=60s；持续写入期间延后，不承诺 30s 内收敛）。
  */
 public interface BorrowStatsProvider {
 

@@ -31,11 +31,12 @@ app:
     max-per-ip: 1000
     global-max: 1000
 
-# 写穿统计计数器对账周期：测试里拉长到 1 小时，避免后台定时对账干扰用例；
-# 对账行为由 BorrowStatsTrackerIntegrationTest 显式调用 tracker.reconcile() 验证
+# 写穿统计计数器对账/空闲重算间隔：测试里拉长到 1 小时，避免后台定时对账与空闲重算干扰用例；
+# 对账行为由 BorrowStatsTrackerIntegrationTest 显式调用 tracker.reconcile() / reconcileIdleNow() 验证
 libms:
   stats:
     reconcile-ms: 3600000
+    idle-recheck-ms: 3600000
 
 logging:
   level:

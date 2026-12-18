@@ -7,6 +7,7 @@ import com.library.mapper.BorrowStatsMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,29 +26,40 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 /**
  * 借阅统计写穿计数器（唯一生产实现，单实例进程内状态）。
  *
- * 写路径：borrow/returnBook/compensate 事务提交后（afterCommit）按记录 id 增量更新；
- * 回滚不改变计数。读路径：O(1) 读内存字段，仅首次使用 / 跨天 / 重建时访问 DB。
+ * 写路径：borrow/returnBook/compensate 事务提交后（afterCommit）只做内存 O(1) 增量；
+ * 回滚不改变计数。afterCommit 内绝不访问 DB / 开启新事务。读路径：O(1) 读内存字段，
+ * 仅首次使用 / 跨天 / dirty / MAX(id) 变化时在锁内访问 DB 重建。
  *
  * 重建与并发提交回调的防双计/防漏计（核心不变量）：
- * 1. 事务内数据库写入成功后、提交前，先把事件放进 pendingById（ConcurrentHashMap，不加本类锁）；
+ * 1. 每个写穿事件分配全局唯一 token；事务内数据库写入成功后、提交前，先把
+ *    PendingEvent(token,type,day,recordId) 放进 pendingByToken（ConcurrentHashMap，不加本类锁），
+ *    不以记录 id 为 key，因此同一记录的 BORROW→RETURN/COMPENSATE 回调即使重叠也不会互相覆盖。
  * 2. 重建在持有 lock 时开一个 REPEATABLE READ 只读事务（一致性快照）做全部聚合，
- *    最后在同一快照内查询 pending 的 id 对应行，判断该事件是否已被快照计入（reflected）：
- *    BORROW 看行是否存在、RETURN 看 status=2、COMPENSATE 看 status=3；
- * 3. reflected 的 id 记入 skipIds，对应 afterCommit 回调到来时跳过增量（快照已含）；
- *    未被快照看到的 pending 事件（提交晚于快照）由回调正常应用增量；
+ *    最后在同一快照内查询 pending 事件的 recordId 对应行，按事件类型判断该 token 是否已被快照计入：
+ *    BORROW 看行是否存在、RETURN 看 status=2、COMPENSATE 看 status=3。
+ * 3. 已计入快照的 token 记入 skipTokens；对应 afterCommit 回调按自己的 token 判断并跳过增量
+ *    （快照已含）；未被快照看到的 pending 事件（提交晚于快照）由回调正常应用增量。
  * 4. pending 快照在重建锁内、聚合查询之后读取：之后才登记的事件其事务提交必晚于快照起点，
- *    不会被快照看到，因此回调一定应用而不漏计；
- * 5. 任一侧异常回滚时 afterCompletion 移除 pending，不留脏事件。
- * 同一借阅记录的 BORROW/RETURN/COMPENSATE 状态迁移由行锁严格串行且前一事件回调先于后续业务开始，
- * 故 pendingById 以记录 id 为 key 时每个 id 同时至多一个待完成事件。
+ *    不会被快照看到，因此回调一定应用而不漏计。
+ * 5. afterCommit 发现未初始化 / 跨天 / 已有 dirty 时不重建也不增量，只标记 dirtyRebuild=true，
+ *    由下一次读或定时 reconcile 重建（重建快照自然包含已提交数据）。
+ * 6. 异常处理：afterCommit 捕获 Throwable → 记 warn + 标 dirtyRebuild + 移除自己的 pending；
+ *    afterCompletion 无论状态都移除自己的 token 与 skip 标记，若 status==COMMITTED 且 token 仍在 pending
+ *    （afterCommit 未执行/失败）→ 标 dirtyRebuild=true。任一侧回滚时 afterCompletion 移除 pending，不留脏事件。
  *
- * 外部变更：对账周期（默认 30s）检测 MAX(id) 与 lastId 不一致（外部插入/库重置）→ 安全重建；
- * 空闲窗口（上轮以来无写入活动、无在途事件）→ 全量重算，覆盖外部直接 SQL 的删改。
- * 有写入活动时本轮不覆盖计数，等写入停止后的空闲周期收敛。
+ * 外部变更收敛语义：
+ * - 外部 INSERT 使 MAX(id) 变化、或库被重置（MAX(id) 与 lastId 不一致）、或 dirtyRebuild=true：
+ *   下一次读立即重建；下一轮定时对账（约 30s 内）也会重建。
+ * - 不改变 MAX(id) 的外部 UPDATE/DELETE：仅在无写入流量时的空闲全量重算周期内收敛
+ *   （默认 idleRecheckMs=60s；需 pending 为空、距上次写入 ≥ idleRecheckMs 且距上次空闲全量重算
+ *   ≥ idleRecheckMs）。持续写入期间空闲重算被推迟，不承诺 30s 内收敛。
+ * - 仅支持单实例（多实例进程内计数不一致）。
  */
 @Slf4j
 @Component
@@ -56,11 +68,16 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     private static final int STATUS_BORROWING = BorrowStatusConstant.BORROWING;
     private static final int STATUS_RETURNED = BorrowStatusConstant.RETURNED;
     private static final int STATUS_COMPENSATED = BorrowStatusConstant.COMPENSATED;
+    private static final long DEFAULT_IDLE_RECHECK_MS = 60000L;
 
     private final BorrowRecordMapper borrowRecordMapper;
     private final BorrowStatsMapper borrowStatsMapper;
     private final TransactionTemplate snapshotTemplate;
     private final Clock clock;
+    /** 空闲全量重算间隔（libms.stats.idle-recheck-ms，默认 60s） */
+    private final long idleRecheckMs;
+    /** 毫秒来源（生产为 System.currentTimeMillis，测试可注入以确定性验证空闲窗口） */
+    private final LongSupplier millisSource;
 
     /** 保护下方全部内存状态（临界区只做字段读写；重建时才在锁内访问 DB） */
     private final Object lock = new Object();
@@ -73,22 +90,29 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     private Map<String, Long> monthCounts = new HashMap<>();
     /** 追踪到的最大 borrow_record.id（重建取 MAX(id)，借书增量取 max(current, id)） */
     private long lastId;
-    /** 已应用的写入序号（每次增量应用 +1），用于对账判断"上轮以来是否有写入活动" */
-    private long writeSeq;
-    private long lastTickSeq;
+    /** 最近一次成功应用增量的毫秒时刻（用于判断"距上次写入已 ≥ idleRecheckMs"） */
+    private long lastWriteAtMillis;
+    /** 最近一次全量重建（含首次/跨天/MAX(id) 变化/dirty/空闲重算）的毫秒时刻 */
+    private long lastIdleRecheckAtMillis;
+    /** 需要重建：提交回调未能增量（未初始化/跨天/已有 dirty/异常/afterCommit 未跑）时置位 */
+    private boolean dirtyRebuild;
 
-    /** 事务内已登记、尚未完成（afterCommit/afterCompletion 未跑）的事件；写入不经 lock */
-    private final ConcurrentHashMap<Long, PendingEvent> pendingById = new ConcurrentHashMap<>();
-    /** 重建快照已经计入的待完成事件 id：对应 afterCommit 回调据此跳过，防止双计（受 lock 保护） */
-    private final Set<Long> skipIds = new HashSet<>();
+    /** 事务内已登记、尚未完成（afterCommit/afterCompletion 未跑）的事件；key 为唯一 token，写入不经 lock */
+    private final ConcurrentHashMap<Long, PendingEvent> pendingByToken = new ConcurrentHashMap<>();
+    /** 全局唯一事件 token 分配器 */
+    private final AtomicLong tokenSeq = new AtomicLong();
+    /** 重建快照已经计入的待完成事件 token：对应 afterCommit 回调据此跳过，防止双计（重建在 lock 内写入，回调以并发安全 Set 精确移除） */
+    private final Set<Long> skipTokens = ConcurrentHashMap.newKeySet();
 
     @Autowired
     public BorrowStatsTracker(BorrowRecordMapper borrowRecordMapper,
                               BorrowStatsMapper borrowStatsMapper,
                               PlatformTransactionManager transactionManager,
-                              ObjectProvider<Clock> clockProvider) {
+                              ObjectProvider<Clock> clockProvider,
+                              @Value("${libms.stats.idle-recheck-ms:60000}") long idleRecheckMs) {
         this(borrowRecordMapper, borrowStatsMapper, transactionManager,
-                clockProvider.getIfAvailable(Clock::systemDefaultZone));
+                clockProvider.getIfAvailable(Clock::systemDefaultZone),
+                idleRecheckMs, System::currentTimeMillis);
     }
 
     /** 可显式注入 Clock（默认 Clock.systemDefaultZone()，便于跨天测试）；不注册新的 Clock Bean，避免与既有冲突 */
@@ -96,14 +120,27 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                               BorrowStatsMapper borrowStatsMapper,
                               PlatformTransactionManager transactionManager,
                               Clock clock) {
+        this(borrowRecordMapper, borrowStatsMapper, transactionManager,
+                clock, DEFAULT_IDLE_RECHECK_MS, System::currentTimeMillis);
+    }
+
+    /** 包内可见：注入空闲重算间隔与毫秒来源，便于测试确定性验证空闲窗口语义 */
+    BorrowStatsTracker(BorrowRecordMapper borrowRecordMapper,
+                       BorrowStatsMapper borrowStatsMapper,
+                       PlatformTransactionManager transactionManager,
+                       Clock clock,
+                       long idleRecheckMs,
+                       LongSupplier millisSource) {
         this.borrowRecordMapper = borrowRecordMapper;
         this.borrowStatsMapper = borrowStatsMapper;
         this.snapshotTemplate = new TransactionTemplate(transactionManager);
-        // afterCommit 回调里也可能触发重建（首次使用/跨天），REQUIRES_NEW 确保拿到独立连接与一致性快照
+        // 重建只在读线程/定时对账线程执行（绝不在 afterCommit 回调内），REQUIRES_NEW 拿独立连接与一致性快照
         this.snapshotTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.snapshotTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         this.snapshotTemplate.setReadOnly(true);
         this.clock = clock;
+        this.idleRecheckMs = idleRecheckMs;
+        this.millisSource = millisSource;
     }
 
     // ======================= 写路径（服务事务内调用） =======================
@@ -113,7 +150,7 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         if (recordId == null || borrowDate == null) {
             return;
         }
-        track(recordId, new PendingEvent(EventType.BORROW, borrowDate));
+        track(new PendingEvent(tokenSeq.incrementAndGet(), EventType.BORROW, borrowDate, recordId));
     }
 
     /** 还书状态更新成功后调用（事务内）：提交后 todayReturn +1、在借 -1、已还 +1；回滚不计数 */
@@ -121,7 +158,7 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         if (recordId == null || returnDate == null) {
             return;
         }
-        track(recordId, new PendingEvent(EventType.RETURN, returnDate));
+        track(new PendingEvent(tokenSeq.incrementAndGet(), EventType.RETURN, returnDate, recordId));
     }
 
     /** 赔偿登记状态更新成功后调用（事务内）：提交后在借 -1、已赔偿 +1；不改 todayReturn/total/当月 */
@@ -129,49 +166,65 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         if (recordId == null) {
             return;
         }
-        track(recordId, new PendingEvent(EventType.COMPENSATE, null));
+        track(new PendingEvent(tokenSeq.incrementAndGet(), EventType.COMPENSATE, null, recordId));
     }
 
-    private void track(long id, PendingEvent event) {
+    private void track(PendingEvent event) {
+        // 先登记 pending 再注册回调：重建快照据此判断该行是否已计入快照（token 唯一，不覆盖其它事件）
+        pendingByToken.put(event.token(), event);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            // 先登记 pending 再注册回调：重建快照据此判断该行是否已计入快照
-            pendingById.put(id, event);
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    try {
-                        applyCommitted(id, event);
-                    } catch (Exception e) {
-                        // 提交已成功，回调失败不能影响业务返回；下一轮对账/重建从 DB 补齐
-                        log.warn("借阅统计计数写穿回调失败（将由重建补齐）：id={}, type={}, err={}",
-                                id, event.type(), e.getMessage());
-                    }
+                    handleCommitted(event);
                 }
 
                 @Override
                 public void afterCompletion(int status) {
-                    if (status != TransactionSynchronization.STATUS_COMMITTED) {
-                        pendingById.remove(id, event);
+                    // 无论提交还是回滚都精确移除自己的 token 与 skip 标记
+                    skipTokens.remove(event.token());
+                    boolean stillPending = pendingByToken.remove(event.token(), event);
+                    if (status == TransactionSynchronization.STATUS_COMMITTED && stillPending) {
+                        // afterCommit 未执行/失败：提交已成功但内存未增量，需要重建
+                        synchronized (lock) {
+                            dirtyRebuild = true;
+                        }
                     }
                 }
             });
         } else {
             // 无事务同步上下文（未开启事务的直接调用）：按"已提交"立即应用
-            pendingById.put(id, event);
-            applyCommitted(id, event);
+            handleCommitted(event);
         }
     }
 
-    private void applyCommitted(long id, PendingEvent event) {
+    /** afterCommit 回调入口：只做内存增量；异常只标 dirty 并移除 pending，绝不影响业务返回 */
+    private void handleCommitted(PendingEvent event) {
+        try {
+            applyCommitted(event);
+        } catch (Throwable t) {
+            // 提交已成功，回调失败不能影响业务返回；由下一次读/对账重建从 DB 补齐
+            log.warn("借阅统计计数写穿回调失败（将由重建补齐）：id={}, token={}, type={}, err={}",
+                    event.recordId(), event.token(), event.type(), t.toString());
+            pendingByToken.remove(event.token(), event);
+            skipTokens.remove(event.token());
+            synchronized (lock) {
+                dirtyRebuild = true;
+            }
+        }
+    }
+
+    private void applyCommitted(PendingEvent event) {
         LocalDate today = LocalDate.now(clock);
         synchronized (lock) {
             try {
-                if (!initialized || !today.equals(trackedDay)) {
-                    // 首次使用或跨天：先用一致性快照重建（本事件已提交且已登记 pending，
-                    // 快照会看到它并记入 skipIds，下面据此跳过增量，不会双计）
-                    rebuildLocked(today);
+                if (!initialized || !today.equals(trackedDay) || dirtyRebuild) {
+                    // 不重建、不增量：只标 dirty，由下一次读或定时 reconcile 重建（快照自然包含已提交数据）
+                    dirtyRebuild = true;
+                    return;
                 }
-                if (skipIds.remove(id)) {
+                if (skipTokens.remove(event.token())) {
+                    // 重建快照已计入本事件，跳过增量
                     return;
                 }
                 switch (event.type()) {
@@ -182,8 +235,8 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                         }
                         monthCounts.merge(YearMonth.from(event.day()).toString(), 1L, Long::sum);
                         statusCounts[STATUS_BORROWING]++;
-                        if (id > lastId) {
-                            lastId = id;
+                        if (event.recordId() > lastId) {
+                            lastId = event.recordId();
                         }
                     }
                     case RETURN -> {
@@ -198,14 +251,16 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                         statusCounts[STATUS_COMPENSATED]++;
                     }
                 }
-                writeSeq++;
+                lastWriteAtMillis = millisSource.getAsLong();
             } finally {
-                pendingById.remove(id, event);
+                // 精确移除自己的 pending（token 唯一，绝不误删其它事件）
+                pendingByToken.remove(event.token(), event);
+                skipTokens.remove(event.token());
             }
         }
     }
 
-    // ======================= 读路径（O(1)） =======================
+    // ======================= 读路径（O(1) + 一次 MAX(id) 探测） =======================
 
     @Override
     public LocalDate today() {
@@ -262,9 +317,14 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         }
     }
 
-    /** 首次使用或跨天时重建；正常稳态只做 initialized/trackedDay 两次比较 */
+    /**
+     * 读路径新鲜度：dirty / 未初始化 / 跨天 / MAX(id) 变化（外部 INSERT 或库重置）→ 重建；
+     * 正常稳态只多一次 O(1) 的 SELECT COALESCE(MAX(id),0)。不改变 MAX(id) 的外部 UPDATE/DELETE
+     * 不在读路径收敛（由空闲全量重算周期负责）。
+     */
     private void ensureFreshLocked(LocalDate today) {
-        if (!initialized || !today.equals(trackedDay)) {
+        if (dirtyRebuild || !initialized || !today.equals(trackedDay)
+                || borrowStatsMapper.selectMaxId() != lastId) {
             rebuildLocked(today);
         }
     }
@@ -281,7 +341,7 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         }
     }
 
-    /** 静默对账：有写入活动时不覆盖计数，空闲时全量重算；发现外部插入/库重置立即安全重建 */
+    /** 定时静默对账：MAX(id) 变化/dirty/跨天立即安全重建；空闲且到间隔才全量重算，其余 no-op */
     @Scheduled(fixedDelayString = "${libms.stats.reconcile-ms:30000}")
     public void scheduledReconcile() {
         try {
@@ -297,18 +357,28 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         synchronized (lock) {
             // MAX(id) 走主索引 O(1)；放在锁内与增量应用（同样持锁更新 lastId）比较，避免并发写造成误判
             long dbMaxId = borrowStatsMapper.selectMaxId();
-            if (!initialized || !today.equals(trackedDay) || dbMaxId != lastId) {
-                // 未初始化 / 跨天 / 外部插入（MAX(id) 与 lastId 不一致）或库被重置：安全重建
+            if (dirtyRebuild || !initialized || !today.equals(trackedDay) || dbMaxId != lastId) {
+                // dirty / 未初始化 / 跨天 / 外部插入（MAX(id) 与 lastId 不一致）或库被重置：安全重建
                 rebuildLocked(today);
                 return;
             }
-            if (writeSeq == lastTickSeq && pendingById.isEmpty()) {
-                // 空闲窗口：全量重算，收敛外部直接 SQL 的删改（DELETE/UPDATE 不一定改变 MAX(id)）
+            // 不改变 MAX(id) 的外部 UPDATE/DELETE：只在空闲且两个间隔都满足时全量重算
+            long now = millisSource.getAsLong();
+            boolean idle = pendingByToken.isEmpty()
+                    && now - lastWriteAtMillis >= idleRecheckMs
+                    && now - lastIdleRecheckAtMillis >= idleRecheckMs;
+            if (idle) {
                 rebuildLocked(today);
-            } else {
-                // 有写入活动或在途事务：本轮不覆盖计数，记录序号待空闲周期再重算
-                lastTickSeq = writeSeq;
             }
+            // 非空闲/未到间隔：no-op（不做任何 DB 写/long query）
+        }
+    }
+
+    /** 立即强制全量重建（包内可见：供测试模拟空闲对账，生产不调用） */
+    void reconcileIdleNow() {
+        LocalDate today = LocalDate.now(clock);
+        synchronized (lock) {
+            rebuildLocked(today);
         }
     }
 
@@ -340,36 +410,42 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                     months.put(String.valueOf(month), ((Number) row.get("cnt")).longValue());
                 }
             }
-            // 同一快照内判断在途事件是否已体现：pending 快照须在全部聚合查询之后取，
+            // 同一快照内按 token 判断在途事件是否已体现：pending 快照须在全部聚合查询之后取，
             // 之后才登记的事件其提交必晚于快照起点，不会被快照看到（由回调应用，不重复）
-            Map<Long, PendingEvent> pending = new HashMap<>(pendingById);
-            Set<Long> reflected = new HashSet<>();
+            Map<Long, PendingEvent> pending = new HashMap<>(pendingByToken);
+            Set<Long> reflectedTokens = new HashSet<>();
             if (!pending.isEmpty()) {
-                Map<Long, BorrowRecord> rows = new HashMap<>();
-                for (BorrowRecord r : borrowRecordMapper.selectBatchIds(pending.keySet())) {
-                    rows.put(r.getId(), r);
+                Set<Long> recordIds = new HashSet<>();
+                for (PendingEvent e : pending.values()) {
+                    recordIds.add(e.recordId());
                 }
-                for (Map.Entry<Long, PendingEvent> e : pending.entrySet()) {
-                    BorrowRecord row = rows.get(e.getKey());
+                Map<Long, BorrowRecord> rows = new HashMap<>();
+                if (!recordIds.isEmpty()) {
+                    for (BorrowRecord r : borrowRecordMapper.selectBatchIds(recordIds)) {
+                        rows.put(r.getId(), r);
+                    }
+                }
+                for (PendingEvent e : pending.values()) {
+                    BorrowRecord row = rows.get(e.recordId());
                     if (row == null) {
                         continue; // 快照未见该行（尚未提交/已回滚）→ 留给回调应用或回滚丢弃
                     }
-                    switch (e.getValue().type()) {
-                        case BORROW -> reflected.add(e.getKey()); // 行已存在 ⇒ 借书 insert 已提交并被快照计入
+                    switch (e.type()) {
+                        case BORROW -> reflectedTokens.add(e.token()); // 行已存在 ⇒ 借书 insert 已提交并被快照计入
                         case RETURN -> {
                             if (Integer.valueOf(STATUS_RETURNED).equals(row.getStatus())) {
-                                reflected.add(e.getKey());
+                                reflectedTokens.add(e.token());
                             }
                         }
                         case COMPENSATE -> {
                             if (Integer.valueOf(STATUS_COMPENSATED).equals(row.getStatus())) {
-                                reflected.add(e.getKey());
+                                reflectedTokens.add(e.token());
                             }
                         }
                     }
                 }
             }
-            return new Snapshot(total, maxId, borrowedToday, returnedToday, statuses, months, reflected);
+            return new Snapshot(total, maxId, borrowedToday, returnedToday, statuses, months, reflectedTokens);
         });
         if (snap == null) {
             return;
@@ -382,21 +458,22 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
         this.lastId = snap.maxId();
         this.trackedDay = day;
         this.initialized = true;
-        this.skipIds.clear();
-        for (Long id : snap.reflectedPendingIds()) {
-            if (pendingById.containsKey(id)) {
-                skipIds.add(id);
+        this.dirtyRebuild = false;
+        this.skipTokens.clear();
+        for (Long token : snap.reflectedTokens()) {
+            if (pendingByToken.containsKey(token)) {
+                this.skipTokens.add(token);
             }
         }
-        this.lastTickSeq = this.writeSeq;
+        this.lastIdleRecheckAtMillis = millisSource.getAsLong();
     }
 
-    private record PendingEvent(EventType type, LocalDate day) {
+    private record PendingEvent(long token, EventType type, LocalDate day, long recordId) {
     }
 
     private record Snapshot(long total, long maxId, long todayBorrow, long todayReturn,
                             long[] statusCounts, Map<String, Long> monthCounts,
-                            Set<Long> reflectedPendingIds) {
+                            Set<Long> reflectedTokens) {
     }
 
     private enum EventType {

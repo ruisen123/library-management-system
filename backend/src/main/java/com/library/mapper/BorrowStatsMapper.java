@@ -10,7 +10,8 @@ import java.util.Map;
 
 /**
  * 借阅写穿统计计数器的重建/对账专用只读查询（仅 BorrowStatsTracker 使用）。
- * 这些聚合只会在启动/首次使用/每日跨天/对账周期执行，不进入借书、还书、列表热路径。
+ * 聚合查询只在启动/首次使用/每日跨天/dirty/MAX(id) 变化/空闲全量重算时执行，
+ * 不进入借书、还书、列表热路径；读路径每次只额外探测一次 O(1) 的 selectMaxId。
  */
 @Mapper
 public interface BorrowStatsMapper {

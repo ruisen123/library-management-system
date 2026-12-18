@@ -29,6 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.lang.reflect.Field;
 import java.sql.Date;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -39,15 +40,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -101,10 +106,29 @@ class BorrowStatsTrackerIntegrationTest {
         UserContext.clear();
     }
 
-    /** 两轮对账：首轮刷新写入序号（或按 MAX(id) 重建），次轮空闲窗口全量重建，确保基线 = DB */
+    /** 基线对齐：reconcile() 处理 MAX(id)/dirty，reconcileIdleNow() 强制全量重建，确保基线 = DB */
     private void reconcileFully() {
         tracker.reconcile();
-        tracker.reconcile();
+        tracker.reconcileIdleNow();
+    }
+
+    /** 反射取 tracker 内部锁：用于确定性地制造"afterCommit 回调等待 lock 时第二个事务已提交"的 H1 竞态 */
+    private static Object trackerLock(BorrowStatsTracker target) throws Exception {
+        Field f = BorrowStatsTracker.class.getDeclaredField("lock");
+        f.setAccessible(true);
+        return f.get(target);
+    }
+
+    private static boolean dirtyFlag(BorrowStatsTracker target) throws Exception {
+        Field f = BorrowStatsTracker.class.getDeclaredField("dirtyRebuild");
+        f.setAccessible(true);
+        return f.getBoolean(target);
+    }
+
+    private static long rawTotal(BorrowStatsTracker target) throws Exception {
+        Field f = BorrowStatsTracker.class.getDeclaredField("totalRecords");
+        f.setAccessible(true);
+        return f.getLong(target);
     }
 
     private long sqlCount(String sql, Object... args) {
@@ -474,54 +498,324 @@ class BorrowStatsTrackerIntegrationTest {
     // ======================= 外部 SQL 变更 / 对账 =======================
 
     @Test
-    @DisplayName("外部 SQL 改插删后：MAX(id) 不一致立即安全重建；空闲窗口全量重算收敛；库重置可检出")
+    @DisplayName("外部 SQL：INSERT/库重置使 MAX(id) 变化立即安全重建；不改 MAX(id) 的 UPDATE/DELETE 仅在空闲全量重算时收敛")
     void externalSqlChanges_convergeAfterReconcile() {
         LocalDate today = LocalDate.now();
 
-        // 1) 外部插入（不经应用）：MAX(id) 8 -> 9 不一致 → 对账立即重建
+        // 1) 外部插入（不经应用）：MAX(id) 8 -> 9 不一致 → 读路径立即感知并重建
         jdbc.update("INSERT INTO borrow_record (user_id, book_id, borrow_date, due_date, status, renew_count) "
                         + "VALUES (3, 1, ?, ?, 1, 0)",
                 Date.valueOf(today), Date.valueOf(today.plusDays(30)));
+        assertEquals(9, tracker.totalRecords(), "读路径 selectMaxId 不一致应立即重建");
+        assertEquals(1, tracker.todayBorrow());
+        assertTrackerMatchesDb(today);
         tracker.reconcile();
         assertTrackerMatchesDb(today);
-        assertEquals(9, tracker.totalRecords());
-        assertEquals(1, tracker.todayBorrow());
 
-        // 2) 外部改为已还（不改 MAX(id)，上轮重建后处于空闲窗口 → 一轮对账全量重算收敛）
+        // 2) 外部改为已还（不改 MAX(id)）：空闲重算间隔未到，reconcile() 不重算；reconcileIdleNow() 后收敛
         long externalId = sqlCount("SELECT MAX(id) FROM borrow_record");
         jdbc.update("UPDATE borrow_record SET status = 2, return_date = ? WHERE id = ?",
                 Date.valueOf(today), externalId);
         tracker.reconcile();
+        assertEquals(0, tracker.todayReturn(), "未到空闲重算间隔 reconcile() 不应全量重算");
+        assertEquals(5, tracker.onBorrow(), "未到空闲重算间隔 reconcile() 不应全量重算");
+        assertEquals(3, tracker.statusCount(2), "未到空闲重算间隔 reconcile() 不应全量重算");
+        tracker.reconcileIdleNow();
         assertTrackerMatchesDb(today);
         assertEquals(1, tracker.todayReturn());
         assertEquals(4, tracker.onBorrow());
         assertEquals(4, tracker.statusCount(2));
 
-        // 3) 外部删除（同样不改 MAX(id)，空闲窗口收敛）
-        jdbc.update("DELETE FROM borrow_record WHERE id = ?", externalId);
+        // 3) 外部删除非最大 id 行（同样不改 MAX(id)=9）：reconcile() 不重算，reconcileIdleNow() 后收敛
+        jdbc.update("DELETE FROM borrow_record WHERE id = 8"); // 种子行，非 MAX(id)
+        assertEquals(9, tracker.totalRecords(), "不改 MAX(id) 的外部 DELETE 读路径不重建");
         tracker.reconcile();
+        assertEquals(9, tracker.totalRecords(), "未到空闲重算间隔 reconcile() 不应重算");
+        tracker.reconcileIdleNow();
         assertTrackerMatchesDb(today);
         assertEquals(8, tracker.totalRecords());
-        assertEquals(0, tracker.todayBorrow());
-        assertEquals(0, tracker.todayReturn());
+        assertEquals(1, tracker.todayBorrow());
+        assertEquals(1, tracker.todayReturn());
+        assertEquals(3, tracker.onBorrow());
 
-        // 4) 有写入活动时本轮不覆盖计数；写入停止后的空闲周期全量重算收敛
-        borrowService.borrow(READER_ZHANGSAN, BOOK_5); // 应用写：id=10?（auto_increment 延续），writeSeq++
+        // 4) 有写入活动时 reconcile() 不触发全量重建（距上次写入未满 idleRecheckMs）；
+        //    外部 DELETE 需空闲强制重算才能收敛
+        borrowService.borrow(READER_ZHANGSAN, BOOK_5);
         long staleTotal = tracker.totalRecords();
-        jdbc.update("DELETE FROM borrow_record WHERE id = 8"); // 外部删一行，MAX(id) 不变
+        jdbc.update("DELETE FROM borrow_record WHERE id = 3"); // 外部删一行（无罚金引用），MAX(id) 不变
         assertEquals(staleTotal, tracker.totalRecords());
-        tracker.reconcile(); // 本轮检测到写入活动：不重算，只刷新序号
+        tracker.reconcile(); // 有写入活动 + 未到空闲间隔：no-op
         assertEquals(staleTotal, tracker.totalRecords());
-        tracker.reconcile(); // 下轮空闲：全量重算收敛
+        tracker.reconcileIdleNow();
         assertTrackerMatchesDb(today);
 
-        // 5) 库被重置（种子回到 id 1..8）：MAX(id) 与 lastId 不一致 → 对账重建
+        // 5) 库被重置（种子回到 id 1..8）：MAX(id) 与 lastId 不一致 → 下一次读/对账重建
         borrowService.borrow(READER_ZHANGSAN, 2L);
         TestDb.reset();
-        tracker.reconcile();
-        assertEquals(8, tracker.totalRecords());
+        assertEquals(8, tracker.totalRecords(), "库重置后读路径应由 MAX(id) 不一致感知并重建");
         assertEquals(4, tracker.onBorrow());
         assertTrackerMatchesDb(today);
+    }
+
+    @Test
+    @DisplayName("空闲对账新语义：到间隔且无写入才全量重算，有写入活动延后；reconcileIdleNow 可立即强制重建")
+    void idleRecheck_rebuildsOnlyWhenIdleAndIntervalElapsed() {
+        LocalDate today = LocalDate.now();
+        long idleMs = 1000L;
+        AtomicLong now = new AtomicLong(1_000_000L);
+        // 独立实例注入毫秒来源与空闲间隔，确定性验证空闲窗口（不依赖真实等待）
+        BorrowStatsTracker t = new BorrowStatsTracker(borrowRecordMapper, borrowStatsMapper,
+                transactionManager, Clock.systemDefaultZone(), idleMs, now::get);
+
+        // 首次 reconcile：未初始化 → 重建建立基线，lastIdleRecheckAtMillis = now
+        t.reconcile();
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record"), t.totalRecords());
+        assertEquals(3, t.statusCount(2));
+
+        // 外部 UPDATE（不改 MAX(id)）：距上次全量重建未到 idleMs → reconcile() 不重算
+        jdbc.update("UPDATE borrow_record SET status = 2, return_date = ? WHERE id = 1", Date.valueOf(today));
+        t.reconcile();
+        assertEquals(0, t.todayReturn(), "未到空闲间隔不应重算");
+        assertEquals(3, t.statusCount(2), "未到空闲间隔不应重算");
+        now.addAndGet(idleMs - 1);
+        t.reconcile();
+        assertEquals(0, t.todayReturn(), "差 1ms 仍不应重算");
+        // 到间隔且空闲（pending 空、距上次写入足够久）→ 全量重算收敛
+        now.addAndGet(1);
+        t.reconcile();
+        assertEquals(1, t.todayReturn(), "到空闲间隔后 reconcile() 应全量重算收敛");
+        assertEquals(4, t.statusCount(2));
+        assertEquals(3, t.onBorrow());
+
+        // 有写入活动：应用写成功后刷新 lastWriteAtMillis，即使 pending 已空也不立即重算
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.executeWithoutResult(status -> {
+            BorrowRecord r = new BorrowRecord();
+            r.setUserId(READER_ZHANGSAN);
+            r.setBookId(BOOK_5);
+            r.setBorrowDate(today);
+            r.setDueDate(today.plusDays(30));
+            r.setStatus(1);
+            r.setRenewCount(0);
+            borrowRecordMapper.insert(r);
+            t.trackBorrow(r.getId(), today);
+        });
+        assertEquals(9, t.totalRecords());
+        assertEquals(1, t.todayBorrow());
+        long staleTotal = t.totalRecords();
+        jdbc.update("DELETE FROM borrow_record WHERE id = 1"); // 外部删改，MAX(id) 不变
+        now.addAndGet(500);
+        t.reconcile(); // 距上次写入仅 500ms < idleMs → no-op
+        assertEquals(staleTotal, t.totalRecords(), "距上次写入不足空闲间隔不应重算");
+        assertEquals(1, t.todayReturn(), "有写入活动时外部 DELETE 不会立即收敛");
+        now.addAndGet(idleMs - 500 - 1);
+        t.reconcile(); // 999ms < idleMs → no-op
+        assertEquals(staleTotal, t.totalRecords());
+        now.addAndGet(1);
+        t.reconcile(); // 距上次写入与上次空闲重算均达到 idleMs → 全量重算收敛
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record"), t.totalRecords());
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE status = 1"), t.onBorrow());
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE status = 2"), t.statusCount(2));
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE status = 2 AND return_date = ?", today),
+                t.todayReturn());
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE borrow_date = ?", today),
+                t.todayBorrow());
+    }
+
+    // ======================= 同记录回调重叠（H1）/ dirty 重建 =======================
+
+    @Test
+    @DisplayName("H1：同记录 BORROW→RETURN 回调重叠且重建快照同时计入两者时，各按事件 token 跳过，不双计/不漏计")
+    void sameRecordBorrowReturnOverlap_matchesSql() throws Exception {
+        LocalDate today = LocalDate.now();
+        Object lock = trackerLock(tracker);
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch borrowAfterCommit = new CountDownLatch(1);
+        CountDownLatch returnAfterCommit = new CountDownLatch(1);
+        AtomicLong recordId = new AtomicLong();
+        AtomicReference<Throwable> errors = new AtomicReference<>();
+        Future<?> borrowFuture = null;
+        Future<?> returnFuture = null;
+        try {
+            synchronized (lock) {
+                borrowFuture = pool.submit(() -> {
+                    try {
+                        tx.executeWithoutResult(status -> {
+                            BorrowRecord r = new BorrowRecord();
+                            r.setUserId(READER_ZHANGSAN);
+                            r.setBookId(BOOK_5);
+                            r.setBorrowDate(today);
+                            r.setDueDate(today.plusDays(30));
+                            r.setStatus(1);
+                            r.setRenewCount(0);
+                            borrowRecordMapper.insert(r);
+                            recordId.set(r.getId());
+                            // 先注册只负责发信号的同步器（afterCommit 按注册顺序执行），再登记写穿事件；
+                            // 提交后写穿回调会阻塞在测试线程持有的 lock 上
+                            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                                @Override
+                                public void afterCommit() {
+                                    borrowAfterCommit.countDown();
+                                }
+                            });
+                            tracker.trackBorrow(r.getId(), today);
+                        });
+                    } catch (Throwable t) {
+                        errors.compareAndSet(null, t);
+                    }
+                });
+                assertTrue(borrowAfterCommit.await(10, TimeUnit.SECONDS), "借书事务应已提交");
+                returnFuture = pool.submit(() -> {
+                    try {
+                        tx.executeWithoutResult(status -> {
+                            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                                @Override
+                                public void afterCommit() {
+                                    returnAfterCommit.countDown();
+                                }
+                            });
+                            int rows = borrowRecordMapper.update(null, new LambdaUpdateWrapper<BorrowRecord>()
+                                    .eq(BorrowRecord::getId, recordId.get())
+                                    .set(BorrowRecord::getStatus, 2)
+                                    .set(BorrowRecord::getReturnDate, today));
+                            assertEquals(1, rows);
+                            tracker.trackReturn(recordId.get(), today);
+                        });
+                    } catch (Throwable t) {
+                        errors.compareAndSet(null, t);
+                    }
+                });
+                assertTrue(returnAfterCommit.await(10, TimeUnit.SECONDS), "还书事务应在借书回调等待 lock 期间提交");
+                // 两个回调都阻塞在 lock 上时，在持锁线程内重入执行重建：快照同时计入 BORROW 与 RETURN
+                tracker.rebuildNow();
+            }
+            borrowFuture.get(30, TimeUnit.SECONDS);
+            returnFuture.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertNull(errors.get(), () -> "并发阶段出现异常：" + errors.get());
+        assertTrackerMatchesDb(today);
+        assertEquals(9, tracker.totalRecords());
+        assertEquals(1, tracker.todayBorrow());
+        assertEquals(1, tracker.todayReturn());
+        assertEquals(4, tracker.onBorrow());
+        assertEquals(4, tracker.statusCount(2));
+    }
+
+    @Test
+    @DisplayName("H1：同记录 BORROW→COMPENSATE 回调重叠且重建快照同时计入两者时，各按事件 token 跳过，不双计/不漏计")
+    void sameRecordBorrowCompensateOverlap_matchesSql() throws Exception {
+        LocalDate today = LocalDate.now();
+        Object lock = trackerLock(tracker);
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch borrowAfterCommit = new CountDownLatch(1);
+        CountDownLatch compensateAfterCommit = new CountDownLatch(1);
+        AtomicLong recordId = new AtomicLong();
+        AtomicReference<Throwable> errors = new AtomicReference<>();
+        Future<?> borrowFuture = null;
+        Future<?> compensateFuture = null;
+        try {
+            synchronized (lock) {
+                borrowFuture = pool.submit(() -> {
+                    try {
+                        tx.executeWithoutResult(status -> {
+                            BorrowRecord r = new BorrowRecord();
+                            r.setUserId(READER_ZHANGSAN);
+                            r.setBookId(BOOK_5);
+                            r.setBorrowDate(today);
+                            r.setDueDate(today.plusDays(30));
+                            r.setStatus(1);
+                            r.setRenewCount(0);
+                            borrowRecordMapper.insert(r);
+                            recordId.set(r.getId());
+                            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                                @Override
+                                public void afterCommit() {
+                                    borrowAfterCommit.countDown();
+                                }
+                            });
+                            tracker.trackBorrow(r.getId(), today);
+                        });
+                    } catch (Throwable t) {
+                        errors.compareAndSet(null, t);
+                    }
+                });
+                assertTrue(borrowAfterCommit.await(10, TimeUnit.SECONDS), "借书事务应已提交");
+                compensateFuture = pool.submit(() -> {
+                    try {
+                        tx.executeWithoutResult(status -> {
+                            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                                @Override
+                                public void afterCommit() {
+                                    compensateAfterCommit.countDown();
+                                }
+                            });
+                            int rows = borrowRecordMapper.update(null, new LambdaUpdateWrapper<BorrowRecord>()
+                                    .eq(BorrowRecord::getId, recordId.get())
+                                    .set(BorrowRecord::getStatus, 3));
+                            assertEquals(1, rows);
+                            tracker.trackCompensate(recordId.get());
+                        });
+                    } catch (Throwable t) {
+                        errors.compareAndSet(null, t);
+                    }
+                });
+                assertTrue(compensateAfterCommit.await(10, TimeUnit.SECONDS),
+                        "赔偿事务应在借书回调等待 lock 期间提交");
+                tracker.rebuildNow();
+            }
+            borrowFuture.get(30, TimeUnit.SECONDS);
+            compensateFuture.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertNull(errors.get(), () -> "并发阶段出现异常：" + errors.get());
+        assertTrackerMatchesDb(today);
+        assertEquals(9, tracker.totalRecords());
+        assertEquals(1, tracker.todayBorrow());
+        assertEquals(0, tracker.todayReturn());
+        assertEquals(4, tracker.onBorrow());
+        assertEquals(3, tracker.statusCount(2));
+        assertEquals(2, tracker.statusCount(3));
+    }
+
+    @Test
+    @DisplayName("dirty 重建：未初始化实例写入提交后 afterCommit 只标 dirty 不增量，下一次读重建且不双计")
+    void uninitializedAfterCommitMarksDirty_nextReadRebuildsWithoutDoubleCount() throws Exception {
+        LocalDate today = LocalDate.now();
+        BorrowStatsTracker fresh = new BorrowStatsTracker(borrowRecordMapper, borrowStatsMapper,
+                transactionManager, Clock.systemDefaultZone());
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.executeWithoutResult(status -> {
+            BorrowRecord r = new BorrowRecord();
+            r.setUserId(READER_ZHANGSAN);
+            r.setBookId(BOOK_5);
+            r.setBorrowDate(today);
+            r.setDueDate(today.plusDays(30));
+            r.setStatus(1);
+            r.setRenewCount(0);
+            borrowRecordMapper.insert(r);
+            fresh.trackBorrow(r.getId(), today);
+        });
+
+        assertTrue(dirtyFlag(fresh), "未初始化时 afterCommit 只标 dirty");
+        assertEquals(0, rawTotal(fresh), "未初始化时 afterCommit 不得直接增量");
+        // 下一次读触发重建：快照自然包含已提交的新行，且不会再次增量导致双计
+        assertEquals(9, fresh.totalRecords());
+        assertEquals(1, fresh.todayBorrow());
+        assertEquals(5, fresh.onBorrow());
+        assertFalse(dirtyFlag(fresh), "重建后 dirty 清除");
+        assertEquals(9, fresh.totalRecords(), "重复读取不得双计");
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record"), fresh.totalRecords());
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE status = 1"), fresh.onBorrow());
+        assertEquals(sqlCount("SELECT COUNT(*) FROM borrow_record WHERE borrow_date = ?", today),
+                fresh.todayBorrow());
+        assertEquals(0, fresh.todayReturn());
     }
 
     // ======================= 重建与在途提交竞态 =======================
