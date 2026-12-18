@@ -8,8 +8,8 @@
     - /stats/overview.onBorrow        == COUNT(*) WHERE status=1
     - /stats/overview.todayBorrow     == COUNT(*) WHERE borrow_date=今天
     - /stats/overview.todayReturn     == COUNT(*) WHERE status=2 AND return_date=今天
-    - /stats/trend 的 values 合计     == COUNT(*) WHERE borrow_month >= 12 个月窗口起点（YYYY-MM；
-                                          起点 = 今天往前 11 个月的月初，与后端口径同）
+    - /stats/trend 的 values 合计     == COUNT(*) WHERE borrow_month 在 12 个月窗口内（起点 = 今天往前 11 个月的
+                                          月初，终点 = 当前月；与后端口径同）
     - /borrow-records?page=1&size=10 的 total == COUNT(*)
     - 同上带 status=1 / 2 / 3 的 total == COUNT(*) WHERE status=N
 
@@ -19,15 +19,21 @@
   python test/perf/stats_consistency.py --base-url http://127.0.0.1:8080 --db library_db_perf --external-check --reconcile-wait 45
 
 安全与护栏：
-  - 默认只读：仅登录（后端会写一条 LOGIN 审计日志）与 GET 查询，不改任何业务数据。
+  - 默认只读：仅登录（admin 与 librarian01 两个账号各一次，后端写两条 LOGIN 审计日志）与 GET 查询，不改业务数据。
   - --external-check 会在 try/finally 中直接改库：
-      a) 选一条 status=2 且 return_date=今天的记录，临时 UPDATE return_date=昨天，等
-         /stats/overview.todayReturn 收敛到 DB 新值后还原原值；
+      a) 选一条 status=2 且已还的记录（优先 return_date=今天；干净库上没有时先把最新一条已还记录临时置为
+         今天构造前置并等收敛），再临时 UPDATE return_date=昨天，等 /stats/overview.todayReturn 收敛到
+         DB 新值后还原原值（return_date 与 update_time 一并还原）；
       b) INSERT 一条合法的 BORROWING 借阅记录（borrow_date=今天、due_date=今天+30），等
          /borrow-records total、/stats/overview.todayBorrow、/stats/trend 合计与 DB 一致后
          DELETE 该行并等恢复。
     找不到合适记录时打印 SKIP（不算 FAIL）；还原失败必须 FAIL 并打印需人工检查的 SQL 信息。
+    --external-check 须在**无写入流量**时运行：对不改变 MAX(id) 的外部 UPDATE/DELETE，后端只在空闲
+    全量对账周期（默认 60 秒）重算，持续写入期间会延后。--reconcile-wait 默认 120 秒，与服务端
+    libms.stats.reconcile-ms（默认 30000）无关，调大服务端周期/空闲对账间隔时须同步调大它。
   - --db 必须以 _perf 或 _test 结尾，明确拒绝 library_db（演示库）。
+  - 护栏只保护直连 SQL；登录会写入 --base-url 所指向后端连接的库，运行前务必确认后端连接的就是 --db 指定的库。
+    已知前端端口 5173/8088/9088 会被拒绝（须直连后端端口，如 8080）。
   - 数据库口令取环境变量 LIBMS_DB_PWD（默认 123456）；主机/端口沿用 _common
     （LIBMS_DB_HOST / LIBMS_DB_PORT）。
 
@@ -37,6 +43,7 @@
 import argparse
 import datetime
 import json
+import math
 import os
 import re
 import socket
@@ -61,7 +68,7 @@ except Exception:
 TOOL_VERSION = "1.0"
 DEFAULT_BASE_URL = "http://127.0.0.1:8080"
 DEFAULT_DB = "library_db_perf"
-DEFAULT_RECONCILE_WAIT_S = 45.0
+DEFAULT_RECONCILE_WAIT_S = 120.0
 POLL_INTERVAL_S = 2.0
 REQUEST_TIMEOUT_S = 10.0
 ACCOUNTS = {"admin": "123456", "librarian01": "123456"}
@@ -244,6 +251,12 @@ def normalize_base_url(url):
     parsed = urllib.parse.urlparse(u)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ToolError("--base-url 非法：%r（示例：http://127.0.0.1:8080）" % url)
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ToolError("--base-url 端口非法：%r" % url)
+    if port in (5173, 8088, 9088):
+        raise ToolError("--base-url 指向前端端口 %s；统计脚本必须直连后端（如 http://127.0.0.1:8080）" % port)
     return u
 
 
@@ -258,6 +271,12 @@ def trend_start_month(today):
     months = today.year * 12 + (today.month - 1) - 11
     y, m = divmod(months, 12)
     return "%04d-%02d" % (y, m + 1)
+
+
+def trend_where(today):
+    """与后端 12 个月趋势窗口等价的 WHERE：borrow_month 介于起点与当前月（含）。"""
+    cur = "%04d-%02d" % (today.year, today.month)
+    return "borrow_month BETWEEN '%s' AND '%s'" % (trend_start_month(today), cur)
 
 
 # ---------- 结果输出 ----------
@@ -335,7 +354,7 @@ def run_readonly(base_url, db, tokens, res):
     db_on_borrow = db_count(db, "status = 1")
     db_today_borrow = db_count(db, "borrow_date = '%s'" % today_s)
     db_today_return = db_count(db, "status = 2 AND return_date = '%s'" % today_s)
-    db_trend = db_count(db, "borrow_month >= '%s'" % start_month)
+    db_trend = db_count(db, trend_where(today))
     db_total = db_count(db)
     db_status2 = db_count(db, "status = 2")
     db_status3 = db_count(db, "status = 3")
@@ -368,118 +387,143 @@ def run_readonly(base_url, db, tokens, res):
 
 
 # ---------- --external-check ----------
-def external_case_a(base_url, db, tokens, wait_s, res):
-    """a) 临时把一条已还记录的 return_date 改为昨天，等 todayReturn 收敛后还原。"""
-    today = local_today()
-    today_s = today.isoformat()
-    yesterday_s = (today - datetime.timedelta(days=1)).isoformat()
-
-    ok, out, err = run_sql(
-        db,
-        "SELECT id, return_date FROM borrow_record "
-        "WHERE status = 2 AND return_date = '%s' ORDER BY id DESC LIMIT 1;" % today_s)
-    if not ok:
-        raise ToolError("查询候选借阅记录失败：%s" % err)
-    if not out:
-        res.skip("external.a", "未找到 status=2 且 return_date=%s 的记录，跳过" % today_s)
-        return
-
-    first = out.splitlines()[0].split("\t")
-    try:
-        rec_id = int(first[0])
-        orig_return = first[1].strip()
-    except Exception:
-        raise ToolError("候选借阅记录解析失败：%r" % out[:120])
-
-    print("  [a] 选取 borrow_record id=%d（原 return_date=%s）→ 临时改为 %s"
-          % (rec_id, orig_return, yesterday_s))
-
-    before_db = db_count(db, "status = 2 AND return_date = '%s'" % today_s)
-    update_sql = "UPDATE borrow_record SET return_date = '%s' WHERE id = %d;" % (yesterday_s, rec_id)
-    mutate_ok = False
-    restored = False
-    restore_detail = ""
-
-    try:
-        try:
-            ok, _out, err = run_sql(db, update_sql)
-            if not ok:
-                res.fail("external.a.mutate", "UPDATE 失败：%s" % err)
-            else:
-                mutate_ok = True
-                after_db = db_count(db, "status = 2 AND return_date = '%s'" % today_s)
-                print("      DB todayReturn: %d -> %d（期望统计接口收敛到 %d）"
-                      % (before_db, after_db, after_db))
-
-                def probe_a():
-                    data, e = fetch_overview(base_url, tokens["admin"])
-                    if data is None:
-                        return False, {"value": None, "err": e}
-                    v = as_int(data.get("todayReturn"))
-                    if v is None:
-                        return False, {"value": None, "err": "overview.todayReturn 缺失/非整数"}
-                    return v == after_db, {"value": v, "err": None}
-
-                conv_ok, elapsed, snap, _att = poll_until_ok(probe_a, wait_s)
-                if conv_ok:
-                    res.ok("external.a.converge",
-                           "overview.todayReturn=%d 与 DB 新值一致（%.1fs）" % (after_db, elapsed))
-                else:
-                    if isinstance(snap, dict) and snap.get("err"):
-                        got = "ERROR(%s)" % snap["err"]
-                    else:
-                        got = str(snap.get("value") if isinstance(snap, dict) else None)
-                    res.fail("external.a.converge",
-                             "overview.todayReturn=%s 未在 %.1fs 内收敛到 DB 新值 %d（变更前 %d）"
-                             % (got, wait_s, after_db, before_db))
-        except Exception as e:
-            res.fail("external.a.error", "执行异常：%s: %s" % (type(e).__name__, e))
-    finally:
-        restore_sql = "UPDATE borrow_record SET return_date = '%s' WHERE id = %d;" % (orig_return, rec_id)
-        ok, _out, err = run_sql(db, restore_sql)
-        if ok:
-            ok2, out2, err2 = run_sql(db, "SELECT return_date FROM borrow_record WHERE id = %d;" % rec_id)
-            got_val = out2.strip() if ok2 else None
-            if ok2 and got_val == orig_return:
-                restored = True
-                restore_detail = "已还原 borrow_record id=%d return_date=%s" % (rec_id, orig_return)
-            else:
-                restore_detail = (
-                    "还原校验失败：id=%d 期望 return_date=%s，实际=%r%s；需人工检查并执行：%s"
-                    % (rec_id, orig_return, got_val,
-                       ("（%s）" % err2) if err2 else "", restore_sql))
-        else:
-            restore_detail = "还原 UPDATE 失败：%s；需人工检查并执行：%s" % (err, restore_sql)
-
-    if not restored:
-        res.fail("external.a.restore", restore_detail)
-        return
-    if not mutate_ok:
-        return
-    res.ok("external.a.restore", restore_detail)
-
-    # 还原后等统计接口回到原值（避免残留旧值影响后续检查）
-    back_db = db_count(db, "status = 2 AND return_date = '%s'" % today_s)
-
-    def probe_a_back():
+def _probe_today_return(base_url, tokens, target, wait_s):
+    def probe():
         data, e = fetch_overview(base_url, tokens["admin"])
         if data is None:
             return False, {"value": None, "err": e}
         v = as_int(data.get("todayReturn"))
         if v is None:
             return False, {"value": None, "err": "overview.todayReturn 缺失/非整数"}
-        return v == back_db, {"value": v, "err": None}
+        return v == target, {"value": v, "err": None}
+    return poll_until_ok(probe, wait_s)
 
-    back_ok, elapsed, snap, _att = poll_until_ok(probe_a_back, wait_s)
+
+def _fmt_probe_value(snap):
+    if isinstance(snap, dict) and snap.get("err"):
+        return "ERROR(%s)" % snap["err"]
+    return str(snap.get("value") if isinstance(snap, dict) else None)
+
+
+def external_case_a(base_url, db, tokens, wait_s, res):
+    """a) 先确保存在一条 return_date=今天的已还记录（没有就临时构造并等统计收敛），
+    再把它改为昨天，等 todayReturn 收敛后还原最初的 return_date 与 update_time。"""
+    today = local_today()
+    today_s = today.isoformat()
+    yesterday_s = (today - datetime.timedelta(days=1)).isoformat()
+
+    ok, out, err = run_sql(
+        db,
+        "SELECT id, return_date, update_time FROM borrow_record "
+        "WHERE status = 2 AND return_date = '%s' ORDER BY id DESC LIMIT 1;" % today_s)
+    if not ok:
+        raise ToolError("查询候选借阅记录失败：%s" % err)
+    fallback = not out
+    if fallback:
+        ok, out, err = run_sql(
+            db,
+            "SELECT id, return_date, update_time FROM borrow_record "
+            "WHERE status = 2 AND return_date IS NOT NULL ORDER BY id DESC LIMIT 1;")
+        if not ok:
+            raise ToolError("查询候选借阅记录失败：%s" % err)
+        if not out:
+            res.skip("external.a", "没有任何 status=2 且 return_date 非空的记录，无法验证 todayReturn 收敛")
+            return
+    first = out.splitlines()[0].split("	")
+    if len(first) < 3:
+        raise ToolError("候选借阅记录解析失败：%r" % out[:120])
+    try:
+        rec_id = int(first[0])
+    except Exception:
+        raise ToolError("候选借阅记录解析失败：%r" % out[:120])
+    orig_return = first[1].strip()
+    orig_update = first[2].strip()
+
+    restore_sql = (
+        "UPDATE borrow_record SET return_date = '%s', update_time = '%s' WHERE id = %d;"
+        % (orig_return, orig_update, rec_id))
+
+    def restore_and_verify():
+        ok, _o, err2 = run_sql(db, restore_sql)
+        if not ok:
+            return False, "还原 UPDATE 失败：%s；需人工检查并执行：%s" % (err2, restore_sql)
+        ok2, out2, err3 = run_sql(db, "SELECT return_date, update_time FROM borrow_record WHERE id = %d;" % rec_id)
+        got = out2.strip() if ok2 else None
+        want = "%s\t%s" % (orig_return, orig_update)
+        if ok2 and got == want:
+            return True, "已还原 borrow_record id=%d return_date=%s update_time=%s" % (rec_id, orig_return, orig_update)
+        return False, ("还原校验失败：id=%d 期望 return_date=%s update_time=%s，实际=%r%s；需人工检查并执行：%s"
+                       % (rec_id, orig_return, orig_update, got, ("（%s）" % err3) if err3 else "", restore_sql))
+
+    seeded = False
+    mutated = False
+    restore_flag = False
+    restore_detail = ""
+    try:
+        try:
+            if fallback:
+                ok, _o, err2 = run_sql(
+                    db, "UPDATE borrow_record SET return_date = '%s', update_time = '%s' WHERE id = %d;"
+                        % (today_s, orig_update, rec_id))
+                if not ok:
+                    res.fail("external.a.seed", "构造当日已还前置失败：%s" % err2)
+                else:
+                    seeded = True
+                    print("  [a] 无当日已还记录；选取 borrow_record id=%d（原 return_date=%s）→ 先临时置为 %s"
+                          % (rec_id, orig_return, today_s))
+                    expect_seed = db_count(db, "status = 2 AND return_date = '%s'" % today_s)
+                    seed_ok, seed_el, snap_seed, _a = _probe_today_return(base_url, tokens, expect_seed, wait_s)
+                    if seed_ok:
+                        res.ok("external.a.seed", "接口 todayReturn 已收敛到 %d（%.1fs）" % (expect_seed, seed_el))
+                    else:
+                        res.fail("external.a.seed", "构造前置后 todayReturn 未在 %.1fs 内收敛到 DB 值 %d（当前 %s）"
+                                 % (wait_s, expect_seed, _fmt_probe_value(snap_seed)))
+
+            if not fallback or seeded:
+                before_db = db_count(db, "status = 2 AND return_date = '%s'" % today_s)
+                print("  [a] 选取 borrow_record id=%d（原 return_date=%s）→ 临时改为 %s"
+                      % (rec_id, orig_return, yesterday_s))
+                update_sql = ("UPDATE borrow_record SET return_date = '%s', update_time = '%s' WHERE id = %d;"
+                              % (yesterday_s, orig_update, rec_id))
+                ok, _o, err2 = run_sql(db, update_sql)
+                if not ok:
+                    res.fail("external.a.mutate", "UPDATE 失败：%s" % err2)
+                else:
+                    ok_chk, out_chk, err_chk = run_sql(db, "SELECT return_date FROM borrow_record WHERE id = %d;" % rec_id)
+                    if not ok_chk or out_chk.strip() != yesterday_s:
+                        res.fail("external.a.mutate", "UPDATE 后回查不符：期望 return_date=%s，实际=%r%s"
+                                 % (yesterday_s, out_chk.strip() if ok_chk else None, ("（%s）" % err_chk) if err_chk else ""))
+                    else:
+                        mutated = True
+                        after_db = db_count(db, "status = 2 AND return_date = '%s'" % today_s)
+                        print("      DB todayReturn: %d -> %d（期望统计接口收敛到 %d）"
+                              % (before_db, after_db, after_db))
+                        conv_ok, elapsed, snap, _att = _probe_today_return(base_url, tokens, after_db, wait_s)
+                        if conv_ok:
+                            res.ok("external.a.converge",
+                                   "overview.todayReturn=%d 与 DB 新值一致（%.1fs）" % (after_db, elapsed))
+                        else:
+                            res.fail("external.a.converge",
+                                     "overview.todayReturn=%s 未在 %.1fs 内收敛到 DB 新值 %d（变更前 %d）"
+                                     % (_fmt_probe_value(snap), wait_s, after_db, before_db))
+        except Exception as e:
+            res.fail("external.a.error", "执行异常：%s: %s" % (type(e).__name__, e))
+    finally:
+        restore_flag, restore_detail = restore_and_verify()
+    if not restore_flag:
+        res.fail("external.a.restore", restore_detail)
+        return
+    if not mutated:
+        return
+    res.ok("external.a.restore", restore_detail)
+
+    back_db = db_count(db, "status = 2 AND return_date = '%s'" % today_s)
+    back_ok, elapsed, snap, _att = _probe_today_return(base_url, tokens, back_db, wait_s)
     if back_ok:
         res.ok("external.a.recover", "overview.todayReturn 已恢复为 %d（%.1fs）" % (back_db, elapsed))
     else:
-        if isinstance(snap, dict) and snap.get("err"):
-            got = "ERROR(%s)" % snap["err"]
-        else:
-            got = str(snap.get("value") if isinstance(snap, dict) else None)
         res.fail("external.a.recover",
-                 "还原后 overview.todayReturn=%s 未在 %.1fs 内恢复为 %d" % (got, wait_s, back_db))
+                 "还原后 overview.todayReturn=%s 未在 %.1fs 内恢复为 %d" % (_fmt_probe_value(snap), wait_s, back_db))
 
 
 def external_case_b(base_url, db, tokens, wait_s, res):
@@ -505,7 +549,7 @@ def external_case_b(base_url, db, tokens, wait_s, res):
     before = {
         "total": db_count(db),
         "todayBorrow": db_count(db, "borrow_date = '%s'" % today_s),
-        "trend": db_count(db, "borrow_month >= '%s'" % start_month),
+        "trend": db_count(db, trend_where(today)),
     }
     insert_sql = (
         "INSERT INTO borrow_record "
@@ -558,7 +602,7 @@ def external_case_b(base_url, db, tokens, wait_s, res):
                     after = {
                         "total": db_count(db),
                         "todayBorrow": db_count(db, "borrow_date = '%s'" % today_s),
-                        "trend": db_count(db, "borrow_month >= '%s'" % start_month),
+                        "trend": db_count(db, trend_where(today)),
                     }
                     print("      DB total: %d -> %d, todayBorrow: %d -> %d, trend: %d -> %d（期望统计接口收敛到新值）"
                           % (before["total"], after["total"], before["todayBorrow"], after["todayBorrow"],
@@ -600,7 +644,7 @@ def external_case_b(base_url, db, tokens, wait_s, res):
     after_del = {
         "total": db_count(db),
         "todayBorrow": db_count(db, "borrow_date = '%s'" % today_s),
-        "trend": db_count(db, "borrow_month >= '%s'" % start_month),
+        "trend": db_count(db, trend_where(today)),
     }
     rec_ok, elapsed, snap, _att = poll_until_ok(make_probe(after_del), wait_s)
     if rec_ok:
@@ -625,7 +669,7 @@ def build_parser():
         epilog="示例：\n"
                "  python test/perf/stats_consistency.py --base-url http://127.0.0.1:8080 --db library_db_perf\n"
                "  python test/perf/stats_consistency.py --base-url http://127.0.0.1:8080 --db library_db_perf --external-check\n"
-               "  python test/perf/stats_consistency.py --base-url http://127.0.0.1:8080 --db library_db_perf --external-check --reconcile-wait 45\n"
+               "  python test/perf/stats_consistency.py --base-url http://127.0.0.1:8080 --db library_db_perf --external-check --reconcile-wait 120\n"
                "\n"
                "退出码：0 全部通过；1 存在 FAIL；2 参数或环境错误（--db 护栏/后端不可达/登录失败/数据库不可用）。\n"
                "安全：--db 必须以 _perf 或 _test 结尾，禁止 library_db；默认只读；--external-check 会临时直接改库并在 finally 中还原。")
@@ -648,7 +692,7 @@ def main(argv=None):
     try:
         base_url = normalize_base_url(args.base_url)
         validate_db_name(args.db)
-        if args.reconcile_wait <= 0:
+        if not math.isfinite(args.reconcile_wait) or args.reconcile_wait <= 0:
             raise ToolError("--reconcile-wait 必须大于 0（当前：%s）" % args.reconcile_wait)
         if _common.mysql_exe() is None:
             raise ToolError("未找到 mysql 客户端，无法直连数据库核对")
