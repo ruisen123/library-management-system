@@ -96,6 +96,8 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     private long lastIdleRecheckAtMillis;
     /** 需要重建：提交回调未能增量（未初始化/跨天/已有 dirty/异常/afterCommit 未跑）时置位 */
     private boolean dirtyRebuild;
+    /** 成功应用增量的序号（在 lock 内自增；volatile 供锁外探测前后比较，判断 MAX(id) 探测是否被并发提交打断） */
+    private volatile long writeSeq;
 
     /** 事务内已登记、尚未完成（afterCommit/afterCompletion 未跑）的事件；key 为唯一 token，写入不经 lock */
     private final ConcurrentHashMap<Long, PendingEvent> pendingByToken = new ConcurrentHashMap<>();
@@ -186,6 +188,8 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                     boolean stillPending = pendingByToken.remove(event.token(), event);
                     if (status == TransactionSynchronization.STATUS_COMMITTED && stillPending) {
                         // afterCommit 未执行/失败：提交已成功但内存未增量，需要重建
+                        log.warn("借阅统计 afterCompletion: afterCommit 未消费 pending（status={} id={} token={} type={}）",
+                                status, event.recordId(), event.token(), event.type());
                         synchronized (lock) {
                             dirtyRebuild = true;
                         }
@@ -252,6 +256,7 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
                     }
                 }
                 lastWriteAtMillis = millisSource.getAsLong();
+                writeSeq++;
             } finally {
                 // 精确移除自己的 pending（token 唯一，绝不误删其它事件）
                 pendingByToken.remove(event.token(), event);
@@ -274,32 +279,17 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
 
     @Override
     public long totalRecords() {
-        LocalDate today = LocalDate.now(clock);
-        long dbMaxId = probeMaxId();
-        synchronized (lock) {
-            ensureFreshLocked(today, dbMaxId);
-            return totalRecords;
-        }
+        return readWithProbe(ProbeKind.TOTAL);
     }
 
     @Override
     public long todayBorrow() {
-        LocalDate today = LocalDate.now(clock);
-        long dbMaxId = probeMaxId();
-        synchronized (lock) {
-            ensureFreshLocked(today, dbMaxId);
-            return todayBorrow;
-        }
+        return readWithProbe(ProbeKind.TODAY_BORROW);
     }
 
     @Override
     public long todayReturn() {
-        LocalDate today = LocalDate.now(clock);
-        long dbMaxId = probeMaxId();
-        synchronized (lock) {
-            ensureFreshLocked(today, dbMaxId);
-            return todayReturn;
-        }
+        return readWithProbe(ProbeKind.TODAY_RETURN);
     }
 
     @Override
@@ -310,9 +300,10 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     @Override
     public long statusCount(int status) {
         LocalDate today = LocalDate.now(clock);
+        long seq0 = writeSeq;
         long dbMaxId = probeMaxId();
         synchronized (lock) {
-            ensureFreshLocked(today, dbMaxId);
+            ensureFreshLocked(today, dbMaxId, writeSeq != seq0);
             return status >= 1 && status <= 3 ? statusCounts[status] : 0L;
         }
     }
@@ -320,22 +311,41 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     @Override
     public Map<String, Long> monthlyBorrowCounts() {
         LocalDate today = LocalDate.now(clock);
+        long seq0 = writeSeq;
         long dbMaxId = probeMaxId();
         synchronized (lock) {
-            ensureFreshLocked(today, dbMaxId);
+            ensureFreshLocked(today, dbMaxId, writeSeq != seq0);
             return new HashMap<>(monthCounts);
         }
     }
+
+    private long readWithProbe(ProbeKind kind) {
+        LocalDate today = LocalDate.now(clock);
+        long seq0 = writeSeq;
+        long dbMaxId = probeMaxId();
+        synchronized (lock) {
+            ensureFreshLocked(today, dbMaxId, writeSeq != seq0);
+            return switch (kind) {
+                case TOTAL -> totalRecords;
+                case TODAY_BORROW -> todayBorrow;
+                case TODAY_RETURN -> todayReturn;
+            };
+        }
+    }
+
+    private enum ProbeKind { TOTAL, TODAY_BORROW, TODAY_RETURN }
 
     /**
      * 读路径新鲜度：dirty / 未初始化 / 跨天 / 库重置或外部 INSERT（见 needsRebuildForMaxId）→ 重建；
      * 正常稳态只多一次锁外的 O(1) SELECT COALESCE(MAX(id),0)。不改变 MAX(id) 的外部 UPDATE/DELETE
      * 不在读路径收敛（由空闲全量重算周期负责）。
      * 注意：dbMaxId 的探测必须在 {@code synchronized(lock)} 之外完成——锁内需要连接而连接池被
-     * 等待本锁的提交回调占满时会形成互等超时。
+     * 等待本锁的提交回调占满时会形成互等超时。探测期间若有提交回调成功应用增量（writeSeq 变化），
+     * 该 dbMaxId 可能早于 lastId（并发借书的 id 更大）而误判为"库重置"，因此这次不采用该探测值。
      */
-    private void ensureFreshLocked(LocalDate today, long dbMaxId) {
-        if (dirtyRebuild || !initialized || !today.equals(trackedDay) || needsRebuildForMaxId(dbMaxId)) {
+    private void ensureFreshLocked(LocalDate today, long dbMaxId, boolean probeStale) {
+        if (dirtyRebuild || !initialized || !today.equals(trackedDay)
+                || (!probeStale && needsRebuildForMaxId(dbMaxId))) {
             rebuildLocked(today);
         }
     }
@@ -389,9 +399,12 @@ public class BorrowStatsTracker implements BorrowStatsProvider {
     public void reconcile() {
         LocalDate today = LocalDate.now(clock);
         // 锁外探测：获取连接时不持有状态锁（避免与等待锁的提交回调互等；20 并发 / Hikari 池 10 的场景）
+        long seq0 = writeSeq;
         long dbMaxId = probeMaxId();
         synchronized (lock) {
-            if (dirtyRebuild || !initialized || !today.equals(trackedDay) || needsRebuildForMaxId(dbMaxId)) {
+            boolean probeStale = writeSeq != seq0;
+            if (dirtyRebuild || !initialized || !today.equals(trackedDay)
+                    || (!probeStale && needsRebuildForMaxId(dbMaxId))) {
                 // dirty / 未初始化 / 跨天 / 外部 INSERT / 库被重置：安全重建
                 rebuildLocked(today);
                 return;
