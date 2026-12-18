@@ -132,6 +132,7 @@ CREATE TABLE `borrow_record` (
   `renew_count` TINYINT       NOT NULL DEFAULT 0     COMMENT '已续借次数（0或1，每册限续借一次）',
   `create_time` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `borrow_month` CHAR(7) GENERATED ALWAYS AS (LEFT(`borrow_date`, 7)) STORED COMMENT '借出月份（YYYY-MM）；供近 12 个月趋势聚合走索引',
   PRIMARY KEY (`id`),
   -- 复合索引在表内声明：外键可复用以其首列为最左前缀的现有索引，避免 MySQL 为外键再自动建一个
   -- 单列索引（否则 user_id 上会出现 fk_borrow_user 与 idx_user_status 两份等价索引，形成写放大）
@@ -344,8 +345,16 @@ CREATE INDEX `idx_user_role_status` ON `sys_user` (`role`, `status`, `create_tim
 -- 带 role 条件的路径继续由 idx_user_role_status 承担）
 CREATE INDEX `idx_user_deleted_create_time` ON `sys_user` (`deleted`, `create_time`);
 
--- 借阅记录：借出日期索引（借阅记录按借出日期范围筛选、今日借书统计、近12个月趋势聚合）
+-- 借阅记录：借出日期索引（借阅记录按借出日期范围筛选、今日借书统计）
 CREATE INDEX `idx_borrow_date` ON `borrow_record` (`borrow_date`);
+
+-- 借阅记录：状态+归还日期复合索引（总览在借计数 status=? 由全索引扫描变 ref；
+-- 今日归还计数 status=? AND return_date=? 由全表扫描变复合索引范围）
+CREATE INDEX `idx_borrow_status_return` ON `borrow_record` (`status`, `return_date`);
+
+-- 借阅记录：借出月份生成列索引（近 12 个月趋势按月聚合走范围索引，
+-- 生成列 LEFT(borrow_date,7) 语义等价于 DATE_FORMAT(borrow_date,'%Y-%m') 且预计算）
+CREATE INDEX `idx_borrow_month` ON `borrow_record` (`borrow_month`);
 
 -- 公告：状态索引（前台仅展示已发布公告）
 CREATE INDEX `idx_notice_status` ON `notice` (`status`);

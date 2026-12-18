@@ -15,15 +15,18 @@ import java.util.Map;
 public interface StatsMapper {
 
     /**
-     * 近 12 个月借阅量趋势（按借出日期 borrow_date 分组，与总览"今日借还"口径一致）。
-     * 窗口起点由 Java 传入（与 overview 的 LocalDate.now() 同源）：
-     * 原先用 SQL CURDATE() 依赖数据库会话时区，与 JVM 时区不一致（如 DB 部署在 UTC 主机）时会产生一天错位。
+     * 近 12 个月借阅量趋势（按借出日期所属月份分组，与总览"今日借还"口径一致）。
+     * 走预计算生成列 borrow_month 上的 idx_borrow_month 范围索引：语义等价于
+     * DATE_FORMAT(borrow_date, '%Y-%m') ... WHERE borrow_date >= windowStart；
+     * borrow_date 为 DATE NOT NULL，'YYYY-MM' 字符串字典序比较与原日期窗口一致。
+     * 窗口起点仍由 Java 传入（与 overview 的 LocalDate.now() 同源），避免依赖数据库会话时区
+     * 出现与 JVM 时区不一致的一天错位。
      */
-    @Select("SELECT DATE_FORMAT(borrow_date, '%Y-%m') AS month, COUNT(*) AS cnt " +
+    @Select("SELECT borrow_month AS month, COUNT(*) AS cnt " +
             "FROM borrow_record " +
-            "WHERE borrow_date >= #{windowStart} " +
-            "GROUP BY month ORDER BY month")
-    List<Map<String, Object>> selectBorrowTrend(@Param("windowStart") LocalDate windowStart);
+            "WHERE borrow_month >= #{startMonth} " +
+            "GROUP BY borrow_month ORDER BY borrow_month")
+    List<Map<String, Object>> selectBorrowTrend(@Param("startMonth") String startMonth);
 
     /**
      * 分类借阅占比：按 borrow_record 行数聚合（与趋势图同一基准）。
