@@ -3,182 +3,247 @@
 [![CI](https://github.com/ruisen123/library-management-system/actions/workflows/ci.yml/badge.svg)](https://github.com/ruisen123/library-management-system/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-面向 **中小型图书馆 / 院系资料室 / 单位书屋** 的 B/S 图书借阅管理系统：Spring Boot 3 + Vue 3 + MySQL 8，**一条 `docker compose up` 即可运行**，也可以按文档自行改规则、加页面、加模块。
+面向 **中小型图书馆 / 院系资料室 / 单位书屋** 的 B/S 图书借阅管理系统：Spring Boot 3 + Vue 3 + MySQL 8，**配好 `.env` 后，一条 `docker compose up -d --build` 即可运行**，也可以按文档自行改规则、加页面、加模块。
 
-> 演示素材（录屏/截图）不在仓库中分发；部署后使用 `admin / 123456` 登录即可直接体验。
+> **三个关键词**：单实例边界清楚 · 规则可配置 · 有可复跑的实测证据
+>
+> 当前规模：**10 张表 · 15 个控制器 / 60 个接口 · 17 个页面组件**；界面为简体中文；**单实例部署，邮件通道默认关闭**。
+>
+> 演示素材（录屏/截图）不在仓库中分发；部署后使用 `admin / 123456` 登录即可直接体验（仅限本地体验，见下方警告）。
 
 ## 适合谁 / 不适合谁
 
 | 适合 | 不适合（当前版本的设计边界） |
 |---|---|
-| 单馆、单实例部署；管理员 + 图书管理员 + 读者三类角色 | 多馆/多租户、需要按馆隔离数据的 SaaS |
-| 期望简单部署、愿意按文档自己微调的单位或个人 | 需要开箱即用的商业级运维支持与长期维护承诺 |
-| 藏书从几百到数万册、日常借还几十到上百笔/天 | 需要条码枪、校园统一认证、在线支付、短信/微信通知的完整商业系统（这些**没有实现**，需要自行扩展） |
-| 愿意用 1–4 个 CPU 核、2–8 GB 内存的小型服务器/小主机 | 强依赖高可用、多实例负载均衡的场景（当前是单实例；限流与令牌黑名单在进程内存） |
+| 单馆、单实例部署；系统管理员 + 图书管理员 + 读者三类角色 | 多馆 / 多租户、需要按馆隔离数据的 SaaS |
+| 期望简单部署、愿意按文档自己微调的单位或个人 | 需要开箱即用的商业级运维支持、SLA 或长期维护承诺 |
+| 藏书从几百到数万册、日常借还几十到上百笔/天，愿意用 1–4 个 CPU 核、2–8 GB 内存的小型服务器或小主机 | 需要条码枪、统一身份认证（SSO）、在线支付、短信/微信通知的完整商业系统（这些**没有实现**，需要自行扩展） |
+| 简体中文、PC 浏览器使用场景 | 强依赖高可用、多实例负载均衡的场景（**当前是单实例**；限流、令牌黑名单、统计计数都在进程内存里） |
 
-界面语言：简体中文。代码与文档均可自行 fork 修改（MIT）。
-
-## 功能特性
-
-| 模块 | 能力 |
-|---|---|
-| 图书档案 | 分类 / 出版社 / 图书维护、封面上传、Excel 批量导入（模板下载 + 逐行错误明细）、热门借阅排行 |
-| 读者与账号 | 三角色权限（系统管理员 / 图书管理员 / 读者）、自助注册（按 IP 与全站双窗口限流）、借阅额度（可借数 / 欠费阈值 / 证件有效期）、冻结与重置密码 |
-| 借还办理 | 借书、还书、续借；并发防超借（数据库条件更新同时约束库存与读者额度）、逾期罚金与赔偿 |
-| 预约排队 | 预约取书保留期、到期自动回收 + 管理员手动触发；借书/续借与预约资格联动 |
-| 检索与报表 | 图书检索、借阅统计、热门排行、Excel 报表导出（4 个 sheet） |
-| 站内通知 / 邮件 | 消息中心 + 顶栏铃铛；邮件通道默认关闭（outbox 表驱动，配好 SMTP 后可开启） |
-| 数据一致性巡检 | 10 条规则 / 14 项检查，只读事务内核对库存、在借数、预约、罚金等；只检测定位不自动改数据（管理员在数据总览页执行） |
-| 安全 | JWT 令牌（`token` 请求头）、BCrypt、密码指纹使改密后旧令牌失效、登录防爆破、服务端登出（单实例内存黑名单）、`@RequireRole` 默认拒绝 |
+**当前版本是单实例；邮件通道默认关闭（站内通知照常可用）；不提供公共在线演示。** 界面语言为简体中文；自有代码与文档可自行 fork 修改（MIT，第三方依赖与示例素材另有许可，见文末「许可」）。
 
 ## 技术栈
 
-| 层 | 选型 |
+| 层 | 选型（精确版本以 `backend/pom.xml` 与 `frontend/package-lock.json` 为准） |
 |---|---|
-| 后端 | Java 21 · Spring Boot 3.5.16 · MyBatis-Plus 3.5.5 · JWT (jjwt 0.12.5) · EasyExcel 4.0.3 · Maven |
-| 前端 | Vue 3.5 · Element Plus · Pinia · Vue Router 4 · ECharts 6.1 · Vite 6 |
-| 数据库 | MySQL 8.0（10 张表 / 19 个 CHECK 约束） |
-| 部署 | Docker Compose（MySQL + 后端 + Nginx 前端），默认只暴露前端端口 |
+| 后端 | Java 21 · Spring Boot 3.5.16（Spring Framework 6.2.19 / Tomcat 10.1.63 / Jackson 2.21.10）· MyBatis-Plus 3.5.5 · JWT（jjwt 0.12.5）· EasyExcel 4.0.3（POI 5.4.0）· Knife4j 5.0.0（默认关闭）· Maven 3.8+ |
+| 前端 | Vue 3.5.44 · Element Plus 2.14.7 · Pinia 2.3.1 · Vue Router 4.6.4 · ECharts 6.1.0 · Vite 6.4.6 · Node.js 22.13+ |
+| 数据库 | MySQL 8.0（10 张表 / 19 个 `CHECK` 约束 / 22 个 `idx_*` 索引 / 8 个唯一索引，其中 6 个生成列唯一索引） |
+| 部署 | Docker Compose：MySQL + 后端 + Nginx 前端；默认只暴露前端端口 8088 |
 | 测试 | JUnit 5 · Vitest · Python 黑盒回归 · Playwright 浏览器测试 |
 
-## 快速开始（Docker，推荐）
+选型理由与代价见 [docs/02 系统定义与范围](docs/02_系统定义与功能规划.md) §四；完整版本线与漏洞复测见 [docs/24 工程质量与验证实录](docs/24_工程质量与验证实录.md) §5。
+
+## 快速开始
+
+### Docker 一键启动（推荐）
+
+前置：Docker Desktop（Windows / macOS）或 Docker Engine + Docker Compose v2（Linux），外加浏览器。
 
 ```bash
 cd deploy/docker
 cp .env.example .env
-# 编辑 .env：至少填 MYSQL_ROOT_PASSWORD、MYSQL_PASSWORD、JWT_SECRET（≥32 字节随机串）
+# 编辑 .env：至少填 MYSQL_ROOT_PASSWORD、MYSQL_PASSWORD、JWT_SECRET（≥32 字节；可用 openssl rand -base64 48 生成）
 docker compose up -d --build
+docker compose ps        # 等 mysql、backend、frontend 三个服务都变成 healthy
 ```
 
-- 浏览器打开 <http://localhost:8088>，演示账号 **admin / 123456**。
-- 首次构建会拉取/构建镜像（Maven 构建后端、npm 构建前端），视网络约 3–10 分钟；MySQL 首次初始化约 1–2 分钟，三容器均 `healthy` 后即可登录（`docker compose ps`）。
-- 端口由 `WEB_PORT` 控制（默认 8088）；Windows 上若落在系统保留端口段，改成 9088 等即可。
-- 重置演示数据：`docker compose down -v`（会清空 MySQL 卷与上传卷）。
+浏览器打开 <http://localhost:8088>，用 **`admin / 123456`** 登录。其余演示账号（图书管理员 `librarian01`、读者 `reader001`–`reader004`，口令同为 `123456`）见 [docs/从零开始运行手册](docs/从零开始运行手册.md) §6.1。
 
-> ⚠️ **演示账号 `admin / 123456` 仅用于本地体验**。任何可被他人访问的部署，请先：
-> 1. 在 `.env` 里换成强口令与随机 `JWT_SECRET`（`.env` 不入库、不外发）；
-> 2. 登录后立即修改 `admin` 密码，并停用/删除不需要的演示读者账号（步骤见 `docs/14_运维与故障处置手册.md` 与 `SECURITY.md`）；
-> 3. 在前端前面加 HTTPS 反向代理，不要直接暴露 3306/8080。
+- **首次构建要联网**：拉取基础镜像并构建前后端，视网络约 3–10 分钟；MySQL 首次初始化并导入演示数据约 1–2 分钟，这期间状态会先显示 `health: starting`。
+- **访问端口**：由 `.env` 的 `WEB_PORT` 控制（默认 8088）。Windows 上若 8088 落在系统保留端口段，改成 9088 等再 `docker compose up -d` 即可。
+- **只暴露前端**：MySQL 3306 与后端 8080 只在容器网络内，不映射到宿主机；首次建卷自动导入 `docs/04_数据库设计.sql`。
+- **停止与重置**：`docker compose down` 停止并保留数据卷；`docker compose down -v` 会同时清空 MySQL 数据卷与上传卷，下次启动重新导入演示数据。
+- 拉镜像慢、端口占用、`.env` 报错、初始化慢等排查见 [docs/从零开始运行手册](docs/从零开始运行手册.md) §8 与 [docs/14 运维与故障处置手册](docs/14_运维与故障处置手册.md)。
 
-常见问题（拉镜像慢、端口占用、`JWT_SECRET` 报错、初始化慢、如何改端口等）见 [docs/从零开始运行手册.md](docs/从零开始运行手册.md) 与 [docs/14_运维与故障处置手册.md](docs/14_运维与故障处置手册.md)。
+> **演示账号 `admin / 123456` 与其余演示账号仅用于本地体验；系统没有首次登录强制改密。** 任何可被他人访问的部署，上生产前必须：
+>
+> 1. 在 `.env` 里换成强口令与随机 `JWT_SECRET`（≥32 字节）；`.env` 不入库、不外发；
+> 2. 登录后立即修改 `admin` 密码，冻结 / 停用不需要的演示账号；确认生产构建未开启演示账号快捷登录（`VITE_DEMO_QUICK_LOGIN=false`，生产构建默认关闭）；
+> 3. 在前面加 HTTPS 反向代理，不要直接暴露 3306 / 8080；接口文档保持默认关闭（`APP_API_DOCS_ENABLED=false`）。
+>
+> 检查单见 [SECURITY.md](SECURITY.md) 与 [docs/17 定制指南](docs/17_定制指南.md) §7；容器细节见 [deploy/docker/README.md](deploy/docker/README.md)。
 
-## 本地开发运行
+### 本地开发运行
 
-前置：**JDK 21**、**Maven 3.8+**、**Node.js 22.13+**（依赖要求 node ≥22）、**MySQL 8.0**。
+前置：**JDK 21**、**Maven 3.8+**、**Node.js 22.13+**、**MySQL 8.0**（外加 `mysql` 客户端）。
 
 ```bash
-# 1) 导入数据库（建库 + 10 张表 + 演示数据；可重复执行）
+# 1) 导入数据库（建库 + 10 张表 + 演示数据；会先删掉 library_db 的旧表，已有数据不要重复执行）
 mysql -u root -p --default-character-set=utf8mb4 < docs/04_数据库设计.sql
 
-# 2) 启动后端（端口 8080）
+# 2) 构建并启动后端（端口 8080；DB_PASSWORD 与 JWT_SECRET 必填，JWT_SECRET ≥ 32 字节）
 cd backend
 mvn clean package -DskipTests
-# 以下凭据只通过环境变量注入；Windows 用 set，macOS/Linux 用 export
 export DB_USERNAME=root
-export DB_PASSWORD=你的MySQL密码
+export DB_PASSWORD=你的MySQL口令
 export JWT_SECRET=至少32字节的随机字符串
 java -jar target/libms-backend-1.0.0.jar
 
-# 3) 启动前端（端口 5173；另开终端）
+# 3) 回到项目根，另开一个终端启动前端（端口 5173）
 cd frontend
 npm ci
 npm run dev
 ```
 
-浏览器打开 <http://localhost:5173>。Windows 也可双击根目录 `一键启动.bat`（首次会要求 `.env.local` 里的数据库口令并自动生成随机密钥；仅限本机演示）。
+浏览器打开 <http://localhost:5173>（或 <http://127.0.0.1:5173>）。上面是 bash / Git Bash 写法；Windows PowerShell 不支持 `<` 输入重定向，导入数据库改用 `cmd /c "mysql -u root -p --default-character-set=utf8mb4 < docs\04_数据库设计.sql"`，环境变量改用 `$env:DB_PASSWORD="..."` 这类写法；改代码时也可以用 `mvn spring-boot:run`。完整步骤、环境变量三套写法与排障见 [docs/从零开始运行手册](docs/从零开始运行手册.md) §5（导库见 §5.2.2）。
 
-## 配置（`.env` / 环境变量）
+**Windows 一键启动**：双击项目根的 `一键启动.bat` 可省去开两个终端（**仅限本地体验**）。它读取同目录的 `.env.local`（已被 `.gitignore` 排除，不入库）：首次运行找不到 `.env.local` 且未设 `DB_PASSWORD` 时，会先用内置的本地默认口令并当场生成随机 `JWT_SECRET`，再写入 `.env.local` 方便下次复用；**请把 `.env.local` 里的 `DB_PASSWORD` 改成你自己的 MySQL 口令**。数据库为空时用 `一键启动.bat --seed` 导入脚本；`一键启动.bat --check` 只检查 MySQL 连接与库内数据、不启动服务；前提同样是后端 jar 已构建、前端依赖已安装。
 
-| 变量 | 说明 | 默认 |
+### 常用配置（`.env` / 环境变量）
+
+| 变量 | 说明 | 默认 / 要求 | 适用 |
+|---|---|---|---|
+| `DB_USERNAME` / `DB_PASSWORD` | 后端的 MySQL 账号与口令 | `DB_USERNAME` 默认 `root`；`DB_PASSWORD` 无默认值，缺失即启动失败 | 本地后端（Docker 下由 compose 从 `MYSQL_USER` / `MYSQL_PASSWORD` 派生，写进 `.env` 的 `DB_*` 不生效） |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` | 本地后端连接的数据库地址与库名 | `localhost` / `3306` / `library_db` | 本地后端（Docker 下固定为服务名 `mysql`、端口 `3306`，库名取 `MYSQL_DATABASE`） |
+| `JWT_SECRET` | JWT 签名密钥 | 无默认值；缺失或短于 32 字节启动失败（刻意的 fail-fast） | 两者 |
+| `JWT_EXPIRE` | 令牌有效期（毫秒） | `86400000`（24 小时） | 两者 |
+| `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` / `MYSQL_USER` | 容器内 MySQL 的 root 口令与应用账号 | 前两项 Docker 部署必填；`MYSQL_USER` 默认 `libms` | Docker `.env` |
+| `MYSQL_DATABASE` | 容器库名（同时作为后端的 `DB_NAME`） | `library_db`（**必须保持**，`docs/04_数据库设计.sql` 写死了库名） | Docker `.env` |
+| `WEB_PORT` | Docker 对外访问端口（只发布前端） | `8088` | Docker `.env` |
+| `LIBMS_RULES_*` / `--libms.rules.*` | 5 项借阅规则：借期 / 续借 / 默认可借上限 / 日罚金 / 预约取书保留 | `30` / `30` / `5` / `0.5` / `7` | 本地后端；Docker 需在 compose 的 `backend.environment` 补映射，或改用 `--libms.rules.*` 启动参数 |
+| `APP_API_DOCS_ENABLED` | 是否开放 `/doc.html`、`/v3/api-docs`；Docker 下由容器 Nginx 固定拦截这些路径，仅本地直连后端时有效 | `false` | 两者（Docker 下仅容器网络内调试可用） |
+| `MAIL_ENABLED` 与 `MAIL_*` | 邮件通道（compose 转发 `MAIL_ENABLED` 与 `MAIL_FROM`、`MAIL_HOST`、`MAIL_PORT`、`MAIL_USERNAME`、`MAIL_PASSWORD`、`MAIL_SMTP_AUTH`、`MAIL_STARTTLS` 共 8 项；`MAIL_MAX_ATTEMPTS` 等重试参数未转发） | `false`（默认关闭，站内通知照常） | 两者（仅上述 8 项） |
+| `CORS_ALLOWED_ORIGIN` | 允许的前端来源（逗号分隔） | 本地默认 `http://localhost:5173,http://127.0.0.1:5173`；compose 按 `WEB_PORT` 生成 | 两者 |
+| `APP_TRUST_FORWARDED_HEADER` | 是否信任反代写入的 `X-Forwarded-For` | 直连 `false`；compose 默认 `true` | 两者 |
+| `FILE_UPLOAD_DIR` | 封面上传目录 | 相对启动目录 `./upload`；容器内固定 `/app/upload`（卷 `backend-upload`） | 本地后端；Docker 需在 compose 的 `backend.environment` 补映射 |
+
+**注意适用范围**：`deploy/docker/.env` 只用于 compose 的变量替换，`deploy/docker/docker-compose.yml` 的 `backend.environment` 只转发其中明确列出的键——`DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USERNAME`、`DB_PASSWORD`（容器内地址与端口固定为 `mysql` / `3306`，库名与账号口令由 `MYSQL_*` 派生）、`JWT_SECRET`、`JWT_EXPIRE`、`CORS_ALLOWED_ORIGIN`、`TZ` 以及 `APP_TRUST_FORWARDED_HEADER`、`APP_API_DOCS_ENABLED`、`MAIL_ENABLED` 和 7 个 SMTP `MAIL_*`；`.env` 不会整体注入容器。`LIBMS_RULES_*`、`FILE_UPLOAD_DIR` 以及其他未列出的变量写进 `.env` 不会生效：按 [deploy/docker/README.md](deploy/docker/README.md) 的「哪些变量能传进容器」在 compose 的 `backend.environment` 下补同名映射（规则也可通过 `command` 追加 `--libms.rules.*` 启动参数），再执行 `docker compose up -d` 重建 backend。`DB_HOST` / `DB_PORT` / `DB_NAME` 与 `DB_USERNAME` / `DB_PASSWORD` 只在本地直接启动后端时直接生效；Docker 下数据库地址固定为服务名 `mysql`，库名、账号与口令由 `MYSQL_DATABASE` / `MYSQL_USER` / `MYSQL_PASSWORD` 决定。规则配置链路与容器注意事项见 [docs/17 定制指南](docs/17_定制指南.md) §1.1 与 §4。
+
+更全的配置键、改法、默认值与影响面见 [docs/17 定制指南](docs/17_定制指南.md) §4 与 [docs/从零开始运行手册](docs/从零开始运行手册.md) §9.3（`.env` 逐项说明见 [deploy/docker/README.md](deploy/docker/README.md)）。
+
+## 能做什么
+
+按现行实现整理；接口约定见 [docs/07 前后端联调说明](docs/07_前后端联调说明.md)，业务流程与规则见 [docs/03 需求分析与业务流程](docs/03_需求分析与业务流程.md)，范围边界见 [docs/02 系统定义与范围](docs/02_系统定义与功能规划.md)。
+
+| 模块 | 能做什么 | 边界 / 默认 |
 |---|---|---|
-| `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` / `MYSQL_USER` | 容器内 MySQL 的 root / 应用账号（Docker 部署必填前两个） | — |
-| `MYSQL_DATABASE` | 库名，**保持 `library_db`**（`docs/04_数据库设计.sql` 内写死了库名） | `library_db` |
-| `WEB_PORT` | 对外访问端口（仅前端发布该端口） | `8088` |
-| `JWT_SECRET` | JWT 签名密钥（≥32 字节）；缺失时后端/Compose 直接报错退出，是刻意的 fail-fast | — |
-| `JWT_EXPIRE` | 令牌有效期（毫秒） | `86400000`（24 小时） |
-| `CORS_ALLOWED_ORIGIN` | 允许的前端来源，逗号分隔；同源反代时可不改 | 按 `WEB_PORT` 生成 |
-| `APP_TRUST_FORWARDED_HEADER` | 信任反代写入的 `X-Forwarded-For`（限流/审计 IP 用） | `true`（容器） |
-| `APP_API_DOCS_ENABLED` | 是否开放 `/doc.html`、`/v3/api-docs` | `false` |
-| `MAIL_ENABLED` / `MAIL_HOST` / `MAIL_PORT` / `MAIL_USERNAME` / `MAIL_PASSWORD` … | 邮件通道（默认关闭，站内通知照常可用） | 关闭 |
-| `FILE_UPLOAD_DIR` | 上传目录（封面） | 相对启动目录 `./upload`；容器内 `/app/upload` |
+| 图书档案 | 分类 / 出版社 / 图书维护；封面上传（单张 ≤2MB，jpg/jpeg/png/webp/gif）；Excel 模板下载 + 批量导入（≤5000 行 / 5MB，失败行返回行号与原因）；图书检索（书名 / 作者 / ISBN / 分类 / 仅看有库存 / 按热度）与图书详情 | 逻辑删除；在借或有有效预约的图书不可删；封面存本地 `upload/`，备份时别漏；导入同步执行，超限请拆文件 |
+| 读者与账号 | 系统管理员 / 图书管理员 / 读者三类角色；读者自助注册（固定读者角色、证号系统生成、注册限流）；按人设置可借上限、最大未缴罚金、借阅证有效期、通知邮箱；启用 / 冻结、重置密码；个人中心 | 删除用户仅 API 且有护栏（不能删自己、不能删最后一名可用系统管理员、有在借或未缴罚金者禁删）；注册限流：单 IP 5 次/60 分钟 + 全站 200 次/60 分钟（进程内）；无短信验证码、邮箱激活或自助找回密码 |
+| 借还办理 | 借书、还书、续借（读者本人或图书管理员 / 系统管理员代办）；并发防超借；逾期罚金自动结算（逾期天数 × 日罚金）；破损 / 遗失赔偿登记；罚金标记已缴 | 不接在线支付，罚金线下收缴；逾期罚金在还书时一次结算、不逐日累加；已有借阅的应还日期不随规则改动重算；每册仅续借 1 次，逾期或该书有排队 / 待取预约时不可续借 |
+| 预约排队 | 读者预约；有可借副本且无人排队时直接进入待取，否则排队取号；到书待取保留 7 天；过期自动扫描（每 5 分钟）并支持系统管理员手动触发；还书 / 借书 / 续借 / 冻结 / 删除时联动顺延或取消 | 同一读者最多 5 个有效预约（代码常量，不进配置）；待取书不扣库存（页面按“可借数 = `stock` − 待取数”展示）；后端不提供改排号或插队接口 |
+| 公告管理 | 发布公告（发布人记当前账号）、编辑、发布 / 撤回切换、删除；公告页三角色共用：系统管理员管理全部公告（含已撤回），图书管理员可发布并查看已发布公告，读者只读已发布公告 | 4 个接口（`GET /notices` 全角色，`POST /notices` 系统管理员 + 图书管理员，`PUT` / `DELETE` 仅系统管理员）；逻辑删除；无草稿箱、定时发布、附件或富文本（正文为纯文本） |
+| 检索与报表 | 找书与图书详情；系统管理员数据总览（图书种数 / 总册数 / 在借 / 读者 / 今日借出 / 今日归还）、近 12 个月借阅趋势、分类借阅占比、借阅 TOP10；Excel 报表导出（4 个 sheet：汇总 / 借阅明细 / 罚金明细 / 热门图书） | 报表与巡检仅系统管理员可见；导出明细 ≤20000 行、日期跨度 ≤366 天，超限直接拒绝；固定看板与固定报表，不做自助 BI；统计基准日期由 Java 传入，不依赖数据库当前时间 |
+| 站内通知与邮件 | 6 类站内通知（预约到书 / 临近到期 / 逾期催还 / 未缴罚金 / 借阅证将到期 / 注册欢迎）；消息中心（读者侧边栏 + 顶栏铃铛未读数）；邮件 outbox（`notification` 表兼发件箱，条件认领发送、失败按 1/5/30/120/360 分钟退避重试，最多 5 次） | **邮件默认关闭**（`MAIL_ENABLED=false`），站内通知照常；邮件语义“至少一次”，极端情况可能重复一封；提醒扫描默认每天 08:00，系统管理员可手动触发 `POST /notifications/scan`；无短信、微信或 App 推送 |
+| 数据一致性巡检 | 10 条规则 / 14 项检查：库存自洽、在借数、借阅与归还状态、罚金归属与金额、已赔偿联动、软删可见性等；同一个只读事务一次跑完；`POST /audit/run` 执行、`GET /audit/rules` 查看规则清单；结果写入响应与 `DATA_AUDIT` 操作日志 | **只检测定位、不自动改数据**，报告不持久化；规则固定在后端，接口不接受任何参数 / SQL / 表名；仅系统管理员可调；不是通用数据库体检或安全扫描 |
+| 规则配置 | 5 项借阅规则集中在 `libms.rules.*`：借期 30 天、续借 30 天、默认可借上限 5 册、日罚金 0.5 元、预约取书保留 7 天；借还业务、注册欢迎文案、巡检 R8 与前端关键展示（`GET /rule/config` → `useRuleConfig`）共用同一份配置 | 没有在线改规则后台，改配置 / 环境变量后重启生效；`/rule/config` 只返回 4 项（不含保留天数）；同一读者有效预约上限 5、罚金类型等是代码常量；测试断言与部分前端兜底仍写死默认值，改出厂默认值要同步 |
+| 安全 | JWT 放在 `token` 请求头（默认 24 小时）、BCrypt 存储口令、密码指纹（改密或重置后旧令牌立即失效）、服务端登出（内存黑名单）、登录防爆破（10 分钟窗口失败 5 次锁 10 分钟，锁定期内正确口令仍可登录）、注册限流、`@RequireRole` 默认拒绝、接口文档默认关闭、请求体与上传上限、操作日志 | 黑名单、失败计数、注册限流均为**单实例进程内**状态，重启清空；无刷新令牌、多因素认证或短信验证码；演示账号与初始口令公开，公开部署前必须修改 |
 
-完整列表、邮件/反向代理/TLS 建议见 [docs/14_运维与故障处置手册.md](docs/14_运维与故障处置手册.md) 与 [deploy/部署说明.md](deploy/部署说明.md)。
+## 关键设计一屏速览
 
-## 想改点什么？
+每条只给结论和入口，完整来龙去脉在对应文档：
 
-- **[docs/17_定制指南.md](docs/17_定制指南.md)**：改借期、续借天数、默认可借上限、日罚金、预约保留天数、品牌/文案、种子数据——每项写明 `文件:行号`、改动影响、改完要跑哪些测试。
-- **[docs/20_如何新增一个模块.md](docs/20_如何新增一个模块.md)**：按一个真实模块走完“后端 6 个文件 + 前端 2 个文件 + 路由 + 测试”的 10 步。
-- **[docs/21_扩展点地图.md](docs/21_扩展点地图.md)**：加字段、加通知类型、加巡检规则、加报表、加页面分别要动哪里。
-- **[docs/16_架构与代码导览.md](docs/16_架构与代码导览.md)**：模块图、请求链路、认证机制、读代码路线。
+- **借还防超借**：数据库条件更新同时约束库存（`stock > 0`）与读者额度（`borrowed_count < borrow_limit`），并发抢最后一册最多 1 笔成功；还书时图书或读者已被逻辑删除、回补 0 行则抛业务异常回滚整笔，不假成功。借书、还书、续借、预约与图书更新等写事务使用 **READ COMMITTED** 并固定锁序，避免跨书死锁。→ [docs/05 设计文档总览](docs/05_设计文档总览.md) §4.3、[docs/24 工程质量与验证实录](docs/24_工程质量与验证实录.md) §3.1–§3.2
+- **数据一致性巡检**：10 条规则 / 14 项检查在同一个只读事务里跑完，**只检测定位、不自动改数据**；规则由后端固定并注册化，R8 的罚金单价与业务同源；`POST /audit/run`、`GET /audit/rules` 仅系统管理员可调。→ [docs/05 设计文档总览](docs/05_设计文档总览.md) §4.6、[docs/24 工程质量与验证实录](docs/24_工程质量与验证实录.md) §3.3
+- **写穿统计计数**：借书 / 还书 / 赔偿在事务提交后以 O(1) 更新进程内精确计数，`/stats/overview` 的在借 / 今日借出 / 今日归还、`/stats/trend` 等读路径直接取数，不再每次按历史流水重算；启动 / 重启重建、约 30 秒对账、约 60 秒空闲全量重算兜底。**只适用于单实例**；不改变 `MAX(id)` 的外部改库只在空闲重算时收敛。→ [docs/22 性能口径与压测指南](docs/22_性能口径与压测指南.md) §5.3、[docs/16 架构与代码导览](docs/16_架构与代码导览.md) §2.6
+- **规则配置**：`application.yml` 的 `libms.rules.*` → `RuleProperties` → 借还业务与巡检 R8 同源；`GET /rule/config` → 前端 `useRuleConfig`，把借期、续借、额度、日罚金带进确认条、续借文案与读者卡等展示；默认 **30 / 30 / 5 / 0.5 / 7**。测试断言与部分前端兜底仍写死默认值，改出厂默认值要同步。→ [docs/17 定制指南](docs/17_定制指南.md)
+- **通知 / 邮件 outbox**：`notification` 表兼作站内通知与邮件发件箱；`dedup_key` 唯一索引保证幂等，即时事件在业务事务提交后落库、扫描兜底补齐；邮件按条件认领发送、失败退避重试，**默认关闭**（`MAIL_ENABLED=false`）。→ [docs/05 设计文档总览](docs/05_设计文档总览.md) §4.9、[docs/16 架构与代码导览](docs/16_架构与代码导览.md) §2.4
+- **安全**：JWT 放在 `token` 请求头（默认 24 小时）+ BCrypt + 密码指纹（改密 / 重置后旧令牌立即失效）+ `@RequireRole` 默认拒绝 + 登录防爆破 / 注册限流 + 服务端登出（单实例内存黑名单）；接口文档默认关闭、请求体与上传有上限。→ [SECURITY.md](SECURITY.md)、[docs/24 工程质量与验证实录](docs/24_工程质量与验证实录.md) §3.6、[docs/05 设计文档总览](docs/05_设计文档总览.md) §4.10
 
-## 测试
+## 质量怎么证明
+
+| 层 | 规模 | 说明 |
+|---|---|---|
+| 后端 JUnit | **170 项 / 25 个测试类** | 50 项纯逻辑（不连数据库）+ 120 项集成（连独立库 `library_db_junit`，不碰演示库 `library_db`） |
+| 前端 Vitest | **56 项 / 11 个文件** | 公共封装、规则配置、借还 / 还书流程、确认条、读者卡片与页面接线 |
+| Python 黑盒回归 | **20 套件 612 项** | 后端 501 + 浏览器 74 + UI 一致性 37；需 `LIBMS_TEST_DB=library_db_test`，后端连 `library_db_test`，浏览器套件需前端 5173 |
+| 专项套件（单列） | **4 套件 65 项** | `fix_verify_20261023` 35 / `cover_test` 9 / `gap_guard_test` 12 / `browser_fix_ui` 9（仅 `--browser`） |
+| 邮件通道集成（单列） | **14 项** | `test/mail/run_mail_test.py`，自起临时库 `library_db_mailtest` + 假 SMTP，结束清理 |
+| CI（两个 job）与 Docker 构建 | 构建与结构断言 + 全量回归（含 UI 一致性） | CI 的「构建与结构断言」跑 JUnit、lint、Vitest、build、结构检查；「全量回归（含 UI 一致性）」跑 `run_all.py --browser`；Docker workflow 只构建并推送镜像，**不跑测试** |
+| 结构检查 | **15 / 60 / 17 / 10 + `waitForTimeout` 0** | `python test/ci_structure_check.py` 校验 15 控制器 / 60 接口 / 17 页面 / 10 表，并静态禁止浏览器脚本使用 `waitForTimeout` |
+
+最常用的三组命令（详细前置、单套件与参数见 [docs/18 开发与测试导览](docs/18_开发与测试导览.md) §3–§4）：
 
 ```bash
-# 前端检查与单测（Node 22.13+）
-cd frontend
+# 前端三件套（在 frontend/ 下；首次先 npm ci；逐行执行，Windows PowerShell 5.1 不支持 &&）
 npm run lint:check
-npm run test:unit        # Vitest
+npm run test:unit
 npm run build
 
-# 后端测试（170 项：纯逻辑 + 集成；集成测试用独立库 library_db_junit，不碰 library_db）
-cd backend
+# 后端 JUnit 170 项（在 backend/ 下；集成测试需本机 MySQL）
 mvn -B test
 
-# 全量黑盒回归（20 套件 612 项，含 5 个浏览器套件（其中 UI 一致性 37 项）；需要先起后端与前端，详见 docs/18_开发与测试导览.md）
-# 后端以 DB_NAME=library_db_test 启动（绝不触碰演示库 library_db），前端 5173
+# 全量黑盒回归（bash / Git Bash 写法；Windows PowerShell 先设 $env:LIBMS_TEST_DB="library_db_test" 与 $env:PYTHONIOENCODING="utf-8" 再执行 python test/run_all.py --browser；先按 docs/18 §4 起好连 library_db_test 的 8080 后端与 5173 前端）
 LIBMS_TEST_DB=library_db_test PYTHONIOENCODING=utf-8 python test/run_all.py --browser
 ```
 
-最短反馈环、单套件运行方式与常见失败解释见 [docs/18_开发与测试导览.md](docs/18_开发与测试导览.md)。
+**都可在 [docs/18](docs/18_开发与测试导览.md) 复跑。** 每项关键机制对应哪次验证、边界在哪、哪些没测过，见 [docs/24 工程质量与验证实录](docs/24_工程质量与验证实录.md)。
 
 ## 性能与容量
 
-- 当前版本是**单实例**：限流（注册 5 次/60 分钟·IP、全站 200 次/60 分钟）、令牌黑名单、预约过期扫描互斥、统计计数都在进程内存里；不支持多实例共享。
-- 统计计数（`/stats/overview` 的 onBorrow / todayBorrow / todayReturn、`/stats/trend`、`/borrow-records` 无筛选与仅状态筛选的总数，以及 `PUT /books/{id}` 库存自洽校验的按书“在借+已赔偿”计数）由进程内精确计数器维护（单实例；启动/重启时从数据库全量重建；应用外直接 INSERT 或库重置在最迟下一次读或下一轮对账（约 30 秒内）重建；不改变 `MAX(id)` 的外部 UPDATE/DELETE 只在无写入流量时的空闲全量对账周期收敛（默认约 60 秒，持续写入期间延后））。
-- 最低配置、负载模型、指标、实测结果与“怎么在你自己的机器上复跑压测”见 **[docs/22_性能口径与压测指南.md](docs/22_性能口径与压测指南.md)**：2026-12-17 起多轮实测（含 12-18 晚结构性优化复测，详见 §8）——
-  - **结构性优化后复测（2026-12-18 晚，现行结论）**：30 分钟写混合 soak（开发机 C，20 并发，M 档，`--writes`）**2,433,998 请求 / 0 错误 / 1352.04 rps / p95 21.96 ms / 漂移 −0.90 ms**；`--writes-fines` **2,984,380 / 0 / 1657.80 rps / p95 18.86 ms / 漂移 −0.39 ms**；限额档 Docker 30 分钟 `--writes`：2C2G **556,147 / 0 / 308.95 rps / p95 101.29 ms / 漂移 −4.52 ms**、2C4G **536,072 / 0 / 297.77 rps / p95 102.34 ms / 漂移 −5.09 ms**、4C8G **1,095,979 / 0 / 608.84 rps / p95 74.15 ms / 漂移 −7.75 ms** → 全部 0 错误且**「延迟不持续上扬」通过**（进程内写穿精确统计计数；实现与口径见 docs/22 §5.3，数据见 §8 末尾）。
-  - **只读负载**（Docker 限额模拟 2C2G / 2C4G / 4C8G + 开发机 C 参照，M 档数据）：三档轻载 p95 70.9–107.7 ms、0 错误；4C8G 中载（40 并发）p95 292.8 ms 达标，2C4G 30 并发 494.2 ms 达标、40 并发 503.9 ms 略超 500 ms 线；开发机 C 30 分钟**只读** soak p95 62.0 ms、0 错误。**L 档**（开发机 C 参照：20000 书 / 5000 读者 / 100000 借阅 / 500000 日志）：巡检 3 次 359–389 ms（≤10 s 达标）；只读 light p95 86.9 ms / medium（40 并发）p95 253.3 ms。
-  - **写负载**（`run_perf.py --writes`，读:写 80:20）：开发机 C M 档「借书→续借→还书」40 并发 60 s：`POST /borrow` p95 45.6 ms、`POST /renew` p95 43.7 ms、`POST /return` p95 45.3 ms，0 错误（53843 请求，895 req/s）。**限额档写负载**（三档，`--writes` 借还续；M 档）：light/medium 写接口 p95 全部在线内（≤300 / ≤800 ms 草案；6 次 52,577 请求 0 错误），但 2C2G/2C4G 40 并发下 `/stats/overview` p95 614.7 / 604.0 ms 超 500 ms 线（4C8G 全部在线内）。**预约→取消写负载**（开发机 C，L 档）：修复前 9,057 请求中 1 次预约跨书死锁（503），修复（普通读 MAX + 写事务 READ COMMITTED + 5 项并发回归）后 62,583 请求 0 错误、3,766 轮预约→取消全部成功。
-  - **罚金/赔偿写负载**（`run_perf.py --writes-fines`，与 `--writes` 互斥，读:写 80:20，写子任务 C「借书→赔偿登记→罚金缴款→补回库存」权重 20）：参数与失败语义见 [docs/22 §5.2](docs/22_性能口径与压测指南.md)；每轮真实写入 1 条 COMPENSATED 借阅、1 条已缴罚金、1 条 FINE_UNPAID 站内通知与若干操作日志，`book.totalStock` 每轮 +1、`book.stock` 回原值（读者在借数净 0，可无限循环），**仅限专用 perf 库**。开发机 C M 档实测（详见 docs/22 §8）：light 15,897 请求 / 0 错误 / p95 32.05 ms；medium 71,135 / 0 / p95 65.10 ms；早期 30 分钟 soak 1,223,903 / 0 / p95 89.06 ms、漂移 +79.36 ms（当时未通过；2026-12-18 晚写穿计数优化后复测 2,984,380 / 0 / p95 18.86 ms / 漂移 −0.39 ms，通过；见上）；限额档未跑。
-  - **限额档 30 分钟混合写 soak**（20 并发，含预约→取消，修复后镜像）：三档 0 错误，但 p95 后段比前段上扬 +84.0～+89.4 ms、吞吐下降 19.4～63.1 req/s → **未通过「延迟不持续上扬」线**（根因已定位为数据增长下的 O(N) 统计/计数 SQL；2026-12-18 落地 borrow_record 统计索引优化后，开发机 C 30 分钟复测 1,317,045 请求 / 0 错误 / p95 61.24 ms / 吞吐 731.65 req/s / 漂移 +39.93 ms，仍未通过）。同日限额档重跑：三档 light/medium 全部 0 错误，`/stats/overview` 40 并发 p95 回落 500 ms 线内（2C2G 614.7→451.1、2C4G 604.0→413.0 ms）；2C2G 30 分钟 soak 310,524 请求 / 0 错误 / p95 195.60 ms / 漂移 +6.53 ms（大幅改善但仍为正漂移，未判通过；2C4G/4C8G soak 未重跑）。**2026-12-18 晚写穿计数优化后复测：2C2G / 2C4G / 4C8G 三档 30 分钟 soak 均 0 错误、Δp95 分别为 −4.52 / −5.09 / −7.75 ms（通过）**，见 §8 末尾；与开发机 C 的 30 分钟只读 soak 负载不同）。
-  - 生产构建首屏（headless Chromium，5 样本）：冷缓存 LCP 中位 144 ms、热缓存 48 ms。数字只在上述环境 / 数据 / 负载下成立，详见 docs/22 §8。
-- 不做微服务/多实例负载均衡；为什么、何时才需要，以及真实会遇到的瓶颈与首选解法见 [docs/23_架构选择与演进路线.md](docs/23_架构选择与演进路线.md)。
+**现行结论：通过。** 主表与 [docs/22 §1.1](docs/22_性能口径与压测指南.md) 是同一张表、同一口径：
 
-## 文档地图
+| 负载（`run_perf.py` 开关） | 环境 · 数据 | 总请求 | 错误 | 吞吐 req/s | p95 ms | Δp95 ms |
+|---|---|---:|---:|---:|---:|---:|
+| `--writes`：借→续借→还（权重 12）+ 预约→取消（权重 8） | 开发机 C · M 档 | 2,433,998 | 0 | 1352.04 | 21.96 | −0.90 |
+| `--writes-fines`：借→赔偿登记→罚金缴款→补回库存（权重 20） | 开发机 C · M 档 | 2,984,380 | 0 | 1657.80 | 18.86 | −0.39 |
+| `--writes` | Docker 2C2G 限额模拟 · M 档 | 556,147 | 0 | 308.95 | 101.29 | −4.52 |
+| `--writes` | Docker 2C4G 限额模拟 · M 档 | 536,072 | 0 | 297.77 | 102.34 | −5.09 |
+| `--writes` | Docker 4C8G 限额模拟 · M 档 | 1,095,979 | 0 | 608.84 | 74.15 | −7.75 |
+
+- **前提**：五行均为 **M 档**（5,000 书 / 2,000 读者 / 50,000 借阅 / 200,000 条 `operation_log`）、**30 分钟、20 并发、读:写 80:20** 的 soak（持续施压的长时混合压测）。`p95` 是 95% 成功请求不超过的耗时；`Δp95` 是后段（21–30 分钟）减前段（0–9 分钟）的 p95，**负值表示延迟没有持续上扬**。
+- **判定**：五行错误率均为 0%（线 ≤0.5%），Δp95 全为负，后段 p95、平均延迟均低于前段、吞吐不降——**全部 0 错误、延迟不持续上扬，通过**。
+- **时点与边界**：数据采集于 **2026-12-18 晚**（写穿统计计数优化后）；Docker 三档是用 `cpus` / `mem_limit` 做的**限额模拟，不是真实低配云主机**。此后 v1.1.3 升级了后端依赖（Spring Boot 3.5.16 等，后端业务代码未变；前端此后有借还竞态修复与规则展示改动），**依赖升级后未重跑性能**，引用时请带着这个时点。
+
+**其他已测结论**（其他负载或其他时点的读数，主表通过不能覆盖它们）：
+
+| 项目（前提） | 读数 | 说明 |
+|---|---|---|
+| 只读轻载 `light`（8 并发 / 30 秒，2026-12-17） | p95：2C2G 107.68 / 2C4G 104.87 / 4C8G 70.89 / 开发机 C 48.05 ms | 全部在 ≤200 ms 线内；之后未重跑 |
+| 只读中载 `medium`（40 并发 / 60 秒，2026-12-17） | p95：2C2G 502.29 / 2C4G 503.86 / 4C8G 292.79 ms | 2C2G 不承诺中载；2C4G 40 并发略超 500 ms 线（30 并发 494.18 ms 在线内），后续未重跑 |
+| 只读 30 分钟 soak（开发机 C，M 档，20 并发，2026-12-17） | 1,156,419 请求 / 0 错误 / 642.39 req/s / p95 61.99 ms | 只读 soak，不能替代带写混合 soak |
+| 首屏 FCP / LCP（生产构建，headless Chromium，5 样本，2026-12-17） | 冷缓存中位 144 / 144 ms；热缓存 48 / 48 ms | 设计目标 ≤2.5 s；不等于真实低配机或真实 Chrome/Edge 的结论 |
+| L 档巡检（20,000 书 / 5,000 读者 / 100,000 借阅 / 500,000 条日志，开发机 C） | 359–389 ms（三次 388.7 / 368.6 / 359.4 ms；10 规则 / 14 检查 / 14 通过 / 0 异常） | 对照 L ≤10 秒线达标 |
+| 限额档写负载 `medium`（40 并发，`--writes`）的 `/stats/overview` p95 | 2C2G 451.1 / 2C4G 413.0 / 4C8G 208.6 ms | 2026-12-18 索引优化后三档均回到 500 ms 线内；该轮限额档 light / medium 写负载全部 0 错误 |
+
+**已知边界**：未在真实低配云主机或第二台真机上复测（Docker 三档只是限额模拟）；只做过 30 分钟 soak，没有小时级长稳；依赖升级后没有重跑性能，首屏等前端指标也是 2026-12-17 的读数；`--writes-fines` 没跑 Docker 限额档；邮件默认关闭，真实 SMTP 送达未测；当前为单实例，进程内状态不跨实例共享。
+
+历史时点结论不回改：更早的 2026-10-24 单次基线见 [docs/22](docs/22_性能口径与压测指南.md) §6，2026-12-17 至 12-18 各轮实测（含当时各轮原始结论与未达线轮次）见 §8。完整通过线、环境档位、统计计数口径与复跑命令都在 [docs/22 性能口径与压测指南](docs/22_性能口径与压测指南.md)；容量档位与什么时候才需要升级见 [docs/23 架构选择与演进路线](docs/23_架构选择与演进路线.md)。
+
+## 想改点什么 / 文档地图
+
+- **[docs/17 定制指南](docs/17_定制指南.md)**：改借期、续借天数、默认可借上限、日罚金、预约保留天数、品牌 / 文案、种子数据——按配置键、文件与步骤给出改动入口、会把哪些地方一起带动、哪些不会自动跟，以及改完要跑的测试。
+- **[docs/20 加一个新模块](docs/20_如何新增一个模块.md)**：以“捐赠记录”为完整示例，走完新增一个普通 CRUD 模块（建表、后端、前端、路由、测试、文档）的 10 步。
+- **[docs/21 扩展点地图](docs/21_扩展点地图.md)**：加字段、加通知类型、加巡检规则、加报表、加页面、改业务写路径（借阅、库存、罚金、预约等）分别要动哪里、要同步检查什么，以及最容易漏的联动与测试。
+- **[docs/16 架构与代码导览](docs/16_架构与代码导览.md)**：模块图、一条请求的完整旅程、后端 / 前端地图、五条关键链路、按任务读代码路线。
 
 完整索引见 [docs/README.md](docs/README.md)。常用入口：
 
 | 文档 | 内容 |
 |---|---|
-| [docs/从零开始运行手册.md](docs/从零开始运行手册.md) | 从安装 MySQL 到登录的完整步骤（Docker 与本地） |
-| [docs/14_运维与故障处置手册.md](docs/14_运维与故障处置手册.md) | 备份/恢复、误删找回、换机迁移、忘记管理员密码、故障对照 |
-| [docs/16_架构与代码导览.md](docs/16_架构与代码导览.md) · [docs/18_开发与测试导览.md](docs/18_开发与测试导览.md) | 代码结构、请求链路、测试矩阵 |
-| [docs/17_定制指南.md](docs/17_定制指南.md) · [docs/20_如何新增一个模块.md](docs/20_如何新增一个模块.md) · [docs/21_扩展点地图.md](docs/21_扩展点地图.md) | 改规则、加模块、扩展点 |
-| [docs/19_升级与迁移.md](docs/19_升级与迁移.md) | 版本升级、`deploy/sql/` 迁移脚本、回滚 |
-| [docs/22_性能口径与压测指南.md](docs/22_性能口径与压测指南.md) · [docs/23_架构选择与演进路线.md](docs/23_架构选择与演进路线.md) | 性能口径与演进边界 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [SECURITY.md](SECURITY.md) | 参与开发、行为准则与报告安全问题 |
-| [docs/02](docs/02_系统定义与功能规划.md)–[docs/07](docs/07_前后端联调说明.md) | 需求/业务流程、数据库设计、设计总览、UI 风格、前后端联调 |
+| [docs/从零开始运行手册.md](docs/从零开始运行手册.md) | 从安装 Docker 或本地环境到登录的完整步骤、演示账号、排障与速查 |
+| [docs/14_运维与故障处置手册.md](docs/14_运维与故障处置手册.md) | 备份 / 恢复、误删找回、换机迁移、忘记系统管理员密码、故障对照 |
+| [docs/16_架构与代码导览.md](docs/16_架构与代码导览.md) · [docs/18_开发与测试导览.md](docs/18_开发与测试导览.md) | 代码结构、请求链路；测试分层、最短反馈环、全量回归怎么跑 |
+| [docs/17_定制指南.md](docs/17_定制指南.md) · [docs/20_如何新增一个模块.md](docs/20_如何新增一个模块.md) · [docs/21_扩展点地图.md](docs/21_扩展点地图.md) | 改规则 / 品牌 / 种子数据；加模块；扩展点地图 |
+| [docs/19_升级与迁移.md](docs/19_升级与迁移.md) | 版本升级、`deploy/sql/` 迁移补丁、回滚、依赖基线 |
+| [docs/22_性能口径与压测指南.md](docs/22_性能口径与压测指南.md) · [docs/23_架构选择与演进路线.md](docs/23_架构选择与演进路线.md) · [docs/24_工程质量与验证实录.md](docs/24_工程质量与验证实录.md) | 性能现行结论与复跑；为什么不做微服务与演进边界；每项质量结论靠什么证明、边界在哪 |
+| [docs/05_设计文档总览.md](docs/05_设计文档总览.md) · [docs/02_系统定义与功能规划.md](docs/02_系统定义与功能规划.md) · [docs/03_需求分析与业务流程.md](docs/03_需求分析与业务流程.md) · [docs/04_数据库设计.md](docs/04_数据库设计.md) · [docs/06_UI风格设计文档.md](docs/06_UI风格设计文档.md) · [docs/07_前后端联调说明.md](docs/07_前后端联调说明.md) | 总体设计与关键机制、范围边界、角色与业务流程、10 张表与约束、界面规范、接口约定 |
+| [deploy/docker/README.md](deploy/docker/README.md) · [deploy/部署说明.md](deploy/部署说明.md) · [test/README.md](test/README.md) | 容器部署细节、完整部署手册、测试目录说明 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [SECURITY.md](SECURITY.md) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 参与开发、行为准则、安全报告与部署方责任、第三方许可清单 |
 
 ## 目录结构
 
-```
-backend/      Spring Boot 3 后端（controller / service / mapper / entity / dto / vo / audit / config…）
-frontend/     Vue 3 前端（views / components / api / router / stores / utils）
-deploy/       部署文档、Nginx 配置、启停/备份/清理脚本、Docker Compose、SQL 升级补丁
-docs/         使用 / 开发 / 定制 / 运维 / 架构 / 性能文档
-test/         Python 回归套件、浏览器测试、性能脚本、测试夹具与说明
+```text
+backend/      Spring Boot 3 后端（controller / service / mapper / entity / dto / vo / audit / stats / config …）
+frontend/     Vue 3 前端（views / components / api / router / stores / composables / utils）
+deploy/       部署文档、Nginx 配置、启停 / 备份 / 清理脚本、Docker Compose（deploy/docker/）、SQL 升级补丁（deploy/sql/）
+docs/         使用 / 开发 / 定制 / 运维 / 架构 / 性能 / 质量文档；建库脚本 docs/04_数据库设计.sql
+test/         Python 回归套件、Playwright 浏览器测试、性能脚本、测试夹具与说明
 一键启动.bat  Windows 本地演示用一键启动（需本机 JDK 21 / Node 22.13+ / MySQL 8）
 ```
 
 ## 项目状态与维护声明
 
-- 本项目源自个人毕业设计，现作为开源项目持续打磨；当前版本见 GitHub Releases。
-- **这是一个个人维护的项目，不承诺长期维护**：不提供 SLA、不保证响应时间、不保证每个 Issue/PR 都会被处理，也不提供商业支持或公共在线演示。是否处理、何时处理由维护者视情况自行决定。
-- **AI 辅助声明**：项目开发过程中使用过 AI 编程助手（辅助编写代码、测试与文档）；所有内容均经作者审阅、实测并对许可合规负责，未复制第三方受版权保护的代码。
-- 使用本软件产生的任何后果由部署/使用方自行承担（详见 [LICENSE](LICENSE) 与 [SECURITY.md](SECURITY.md)）。公开或生产使用前请完成上文的安全事项。
+- 本项目为个人维护的开源项目，当前版本见 [GitHub Releases](https://github.com/ruisen123/library-management-system/releases)。
+- **这是一个个人维护的项目，不承诺长期维护**：不提供 SLA、不保证响应时间、不保证每个 Issue/PR 都会被处理，也不提供商业支持或公共在线演示；是否处理、何时处理由维护者视情况自行决定。
+- 使用本软件产生的任何后果由部署 / 使用方自行承担（详见 [LICENSE](LICENSE) 与 [SECURITY.md](SECURITY.md)）。公开或生产使用前请完成上文的安全事项。
+
+## AI 辅助声明
+
+项目开发过程中使用过 AI 编程助手（辅助编写代码、测试与文档）；所有内容均经作者审阅、实测并对许可合规负责，未复制第三方受版权保护的代码。
 
 ## 许可
 
 - **本项目自有代码、脚本、文档与测试**：MIT，见 [LICENSE](LICENSE)。
 - **第三方依赖与示例素材**：分别适用其各自许可（含 Apache-2.0、MIT、BSD-3-Clause、EPL、MulanPSL-2.0、GPLv2 + FOSS Exception 等），清单与全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `third-party-licenses/`。
-- 仓库内的示例封面（`frontend/public/covers/*.jpg`）是用 CC0/公有领域底图自制的演示图（来源见 [frontend/public/covers/ATTRIBUTION.md](frontend/public/covers/ATTRIBUTION.md)），**不是**出版社真实封面；替换自有封面时请确保有权使用。整个仓库/交付包不应被表述为"单一 MIT"。
+- 仓库内的示例封面（`frontend/public/covers/*.jpg`）是用 CC0 / 公有领域底图自制的演示图（来源见 [frontend/public/covers/ATTRIBUTION.md](frontend/public/covers/ATTRIBUTION.md)），**不是**出版社真实封面；替换自有封面时请确保有权使用。**整个仓库 / 交付包不应被表述为“单一 MIT”。**
