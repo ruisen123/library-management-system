@@ -1,6 +1,6 @@
 # test/perf —— 性能工具（造数 / 压测 / 巡检规则实测）
 
-性能口径、参考环境与指标定义见 [docs/22_性能口径与压测指南.md](../../docs/22_性能口径与压测指南.md)（2026-12-17 多轮实测见其 §8；本目录提供可复跑的工具，不承诺任意环境下的性能数字）。
+性能口径、参考环境与指标定义见 [docs/22_性能口径与压测指南.md](../../docs/22_性能口径与压测指南.md)（现行结论见其 §1，2026-12-17 起的历史各轮实测见其 §8；本目录提供可复跑的工具，不承诺任意环境下的性能数字）。以下命令默认在项目根目录执行。
 
 | 脚本 | 作用 |
 |---|---|
@@ -11,15 +11,17 @@
 | `bench_api.py` | 单次接口响应与并发容量采样（登录 / 用户列表 / 统计聚合 / 排行 / 在借记录 / 图书关键词检索等） |
 | `verify_audit_rules.py` | 巡检 14 项检查的双向验证（注入 14 类异常应全部检出、4 类合法边界应不误报），对应「14/14 检出、4/4 未误报」 |
 | `stats_consistency.py` | 统计一致性黑盒验证：对比 `/stats/overview`、`/stats/trend`、`/borrow-records` 与数据库实际值；可选 `--external-check` 直接 SQL 变更后验证统计接口在限定时间内收敛（§5） |
-| `test_run_perf_fines_faults.py` | `run_perf.py --writes-fines` 写子任务 `run_fines_cycle` 的故障分支单测（mock 后端，不联网/不写库；标准库 `unittest`，6 用例 16 断言；专项单测，不注册进 `run_all.py`、不改变 20 套件 612 项口径）：`python test/perf/test_run_perf_fines_faults.py` |
+| `test_run_perf_fines_faults.py` | `run_perf.py --writes-fines` 写子任务 `run_fines_cycle` 的故障分支单测（mock 后端，不联网/不写库；标准库 `unittest`，6 个用例；专项单测，不注册进 `run_all.py`、不改变 20 套件 612 项口径）：`python test/perf/test_run_perf_fines_faults.py` |
 | `perf_common.py` | 上述脚本共用的标准库小工具（项目根定位、分位数/延迟统计、时长解析、环境指纹、结果汇总与报告渲染） |
 
 ## 环境变量
 
 | 变量 | 说明 |
 |---|---|
-| `LIBMS_DB_PWD` | **必填**（造数脚本）：MySQL root 口令；脚本不提供默认值 |
+| `LIBMS_DB_PWD` | **造数及 §3 基准/验证脚本必填**（`seed_perf.py`、`bench_audit_rules.py`、`bench_api.py`、`verify_audit_rules.py`）：MySQL root 口令，脚本不提供默认值；`stats_consistency.py` 沿用 `test/_common.py` 的默认口令 `123456`（生产/远程请显式设置） |
 | `LIBMS_MYSQL` | 可选：mysql 客户端路径；缺省从 PATH 查找 |
+
+`run_perf.py` 不直连数据库，也没有库名护栏：它只通过 `--base-url` 把负载打到后端所连的库，`--writes` / `--writes-fines` 会真实写库，运行前请确认后端连接的是专用 perf 库（`library_db_perf`）。`firstscreen.js` 不访问数据库。
 
 ## 1. 压测造数：`seed_perf.py`
 
@@ -29,7 +31,7 @@
 |---|---|
 | `M`（默认） | 5,000 图书 / 2,000 读者 / 50,000 借阅记录 / 200,000 operation_log |
 | `L` | 20,000 图书 / 5,000 读者 / 100,000 借阅记录 / 500,000 operation_log |
-| `S` | 演示种子无需造数：直接使用 `docs/04_数据库设计.sql`（6 书 / 6 用户 / 8 借阅 / 3 日志） |
+| `S` | 演示种子无需造数：直接使用 `docs/04_数据库设计.sql`（6 书 / 6 用户 / 8 借阅 / 3 操作日志；预约与通知为空） |
 
 ```powershell
 $env:LIBMS_DB_PWD = "***"                          # 必填；口令不硬编码
@@ -49,17 +51,17 @@ python test/perf/seed_perf.py --profile L
 前置：后端已启动（默认 `--base-url http://127.0.0.1:8080`，**不要用前端端口 5173/8088/9088**）；数据档按需准备（S=docs/04 种子；M/L=`seed_perf.py`）。
 
 ```powershell
-python test/perf/run_perf.py --profile light --env-desc "2C4G 本机" --data-profile M
+python test/perf/run_perf.py --profile light --env-desc "2C4G 本地" --data-profile M
 python test/perf/run_perf.py --profile medium --concurrency 40 --duration 60s --data-profile M
 python test/perf/run_perf.py --profile soak --duration 30m --env-desc "2C2G (Docker 限额模拟)" --data-profile M
 python test/perf/run_perf.py --profile light --dry-run    # 只打印计划，不联网/不写文件
-python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混入借还续写负载（读:写 80:20），仅限专用库
+python test/perf/run_perf.py --profile medium --writes --data-profile M   # 混入借还续/预约取消写负载（读:写 80:20），仅限专用库
 python test/perf/run_perf.py --profile medium --writes-fines --data-profile M   # 混入罚金/赔偿写负载（读:写 80:20，与 --writes 互斥），仅限专用库
 ```
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `--profile` | `light` | `light`（30s / 8 并发）、`medium`（60s / 40 并发）、`soak`（30m / 20 并发）、`firstscreen`（首屏测量请用独立脚本 `firstscreen.js`（见 §4）；`run_perf.py --profile firstscreen` 仍退出码 2 并提示，不产出占位数字） |
+| `--profile` | `light` | `light`（30s / 8 并发）、`medium`（60s / 40 并发）、`soak`（30m / 20 并发）；`firstscreen` 首屏测量请用独立脚本 `firstscreen.js`（见 §4），`run_perf.py --profile firstscreen` 仍退出码 2 并提示，不产出占位数字 |
 | `--base-url` | `http://127.0.0.1:8080` | 后端地址；端口为 5173/8088/9088 时打印警告 |
 | `--duration` | 随 profile | 如 `30s` / `5m` / `1h` / `90`（无单位=秒）；soak 默认 `30m` |
 | `--concurrency` | 随 profile | 并发线程数（light=8 / medium=40 / soak=20） |
@@ -68,7 +70,7 @@ python test/perf/run_perf.py --profile medium --writes-fines --data-profile M   
 | `--data-profile` | 未声明 | `S` / `M` / `L`，仅写入报告声明数据档；**不校验数据库实际行数** |
 | `--seed` | `20261217` | 随机种子（接口选择可复现） |
 | `--relogin-interval` | `60` | 周期重新登录间隔（秒） |
-| `--writes` | 关 | 启用写负载：读:写 = 80:20，两种写子任务——「借书→续借→还书」（权重 12，librarian01；借书成功才续借，无论续借成败都还书）与「预约→取消」（权重 8，`perf_reader_*` 读者本人 token；预约成功才取消）；需要 `seed_perf.py --profile M/L` 产物（perf 读者 + 可借的「性能测试」图书）；会写 `operation_log` / `borrow_record` / `reservation` / `notification`，**仅用于专用库 `library_db_perf` / `*_perf`**；与 `--writes-fines` 互斥（同时出现打印中文错误并以退出码 2 结束） |
+| `--writes` | 关 | 启用写负载：读:写 = 80:20，两种写子任务——「借书→续借→还书」（权重 12，librarian01；借书成功才续借，无论续借成败都还书）与「预约→取消」（权重 8，`perf_reader_*` 读者本人 token；预约成功才取消）；需要 `seed_perf.py --profile M/L` 产物（perf 读者 + 可借的「性能测试」图书）；会写 `operation_log` / `borrow_record` / `reservation`（`notification` 仅在触发顺延、队首 WAITING 提升为 READY 时写入），**仅用于专用库 `library_db_perf` / `*_perf`**；与 `--writes-fines` 互斥（同时出现打印中文错误并以退出码 2 结束） |
 | `--writes-fines` | 关 | 启用罚金/赔偿写负载（与 `--writes` 互斥）：读:写 = 80:20，写子任务 C「借书→赔偿登记→罚金缴款→补回库存」权重 20（全部请求用 librarian01；每轮先结算该读者残留未缴罚金，再 `POST /borrow` → `POST /fines/compensate`（1.00 元、type=2 破损赔偿）→ `GET /fines` 定位 borrowId 匹配的罚金 id → `PUT /fines/{id}/pay` → `GET /books/{id}` 取详情 → `PUT /books/{id}` 使 `totalStock` 与 `stock` 同 +1 补回库存；失败重试与补偿语义见下）；需要 `seed_perf.py --profile M/L` 产物（perf 读者 + 可借的「性能测试」图书；借书池 page=1、预约池 page=2、赔偿池 page=3 三池互不相交）；会写 `operation_log` / `borrow_record` / `fine_record` / `notification`，**仅用于专用库 `library_db_perf` / `*_perf`** |
 | `--dry-run` | — | 只打印负载计划（URL/并发/时长/输出路径）后退出 0，不发请求、不写文件 |
 
@@ -77,7 +79,7 @@ python test/perf/run_perf.py --profile medium --writes-fines --data-profile M   
 - **只读（默认）**：5 个只读 GET 接口按权重随机选择——`/books?page=1&size=10`（30）、`/books?page=1&size=10&keyword=性能测试`（15）、`/borrow-records?page=1&size=10`（25）、`/stats/overview`（15）、`/stats/trend`（15）；账号 `librarian01` 用于图书/借阅记录，`admin` 用于统计（与 `bench_api.py` 的角色口径一致）。
 - **写负载（`--writes`，默认关）**：默认不调用任何业务写接口；加 `--writes` 后读:写 = 80:20（读接口权重等比缩放到 24/12/20/12/12 合计 80，另加两个写子任务合计权重 20）：
   - **借→续借→还（权重 12，librarian01）**：`POST /borrow` 成功后 `POST /renew {"recordId"}`，**无论续借成败都** `POST /return {"recordId"}` 同一记录（读者在借数回到原值，`book.borrow_count` 累计 +1、`operation_log` 增长）。
-  - **预约→取消（权重 8，`perf_reader_*` 读者本人 token）**：`POST /reservations {"bookId"}` 成功后 `DELETE /reservations/{id}` 同一预约（`reservation` 新增一条已取消记录、`operation_log` 的 RESERVE/RESERVE_CANCEL 与站内通知增长）。每 worker 固定 1 本预约专用图书取 `/books?page=2&size=200&keyword=性能测试&onlyStock=true`（默认按 id 倒序，与借书池 page=1 不相交，运行时还会校验两池交集为空）；预约失败（业务码/HTTP/超时）不取消不重试；预约 code=200 缺 `data.id` 记 `write_bad_response`；取消失败重试 1 次补偿，仍失败记 `write_compensation_failed`（两次失败均计入 `DELETE /reservations/{id}`）。
+  - **预约→取消（权重 8，`perf_reader_*` 读者本人 token）**：`POST /reservations {"bookId"}` 成功后 `DELETE /reservations/{id}` 同一预约（`reservation` 新增一条已取消记录、`operation_log` 的 RESERVE/RESERVE_CANCEL 增长；站内通知仅在触发顺延、队首 WAITING 提升为 READY 时产生——本负载的预约书池为 `onlyStock=true` 且每 worker 独占一本，通常不产生排队与通知）。每 worker 固定 1 本预约专用图书取 `/books?page=2&size=200&keyword=性能测试&onlyStock=true`（默认按 id 倒序，与借书池 page=1 不相交，运行时还会校验两池交集为空）；预约失败（业务码/HTTP/超时）不取消不重试；预约 code=200 缺 `data.id` 记 `write_bad_response`；取消失败重试 1 次补偿，仍失败记 `write_compensation_failed`（两次失败均计入 `DELETE /reservations/{id}`）。
   - **预检**：筛 `status=1 && borrowLimit>0 && borrowedCount<borrowLimit` 的 `perf_reader_*`，每 worker 固定 1 个（避免撞额度），并逐个登录读者本人账号；做 1 次真实「借→续借→还」探针与 1 次真实「预约→取消」探针（不计入统计，会写库；失败退出 2）。借书失败只记错误、不续借不还书；续借失败不重试、记 `POST /renew` 错误后继续还书；还书失败重试 1 次，仍失败记 `write_compensation_failed`。**仅限专用库**。
 - **罚金/赔偿写负载（`--writes-fines`，默认关，与 `--writes` 互斥）**：读:写 = 80:20（读接口权重同样缩放到 24/12/20/12/12 合计 80，写负载只含子任务 C 权重 20，不跑借还续/预约取消）。每 worker 固定 1 个可借 `perf_reader_*` 读者（librarian01 代办，不登录读者令牌）并独占 1 本赔偿专用图书（`/books?page=3&size=200&keyword=性能测试&onlyStock=true` 前 `concurrency` 本；借书池 page=1、预约池 page=2、赔偿池 page=3 三池互不相交，预检校验任意两池交集为空）。每轮：
   1. **先结算该读者名下未缴罚金**：`GET /fines?page=1&size=50&status=1&userId={id}` 的 `data.records` 按 id 升序逐条 `PUT /fines/{id}/pay`；单条首次失败按原错误类型记一次并重试 1 次（重新取令牌），仍失败记 `write_compensation_failed` 并结束本轮（不再借书）；全部缴清（或列表为空）后才继续（默认 `max_unpaid=0` 有未缴即禁借）。
@@ -110,7 +112,7 @@ python test/perf/run_perf.py --profile medium --writes-fines --data-profile M   
 - 使用标准库 `urllib`，每个请求新建 TCP 连接（未模拟浏览器 keep-alive）；吞吐为客户端观测口径。
 - 不采集服务端 CPU / 内存 / JVM 堆 / MySQL 连接数，请配合 `docker stats`、JVM 与 MySQL 监控外部观测。
 - 不校验数据库实际行数：数据档由 `--data-profile` 声明，行数请用 `seed_perf.py` 输出或 SQL 自查。
-- `run_perf.py` 不含首屏测量：首屏 FCP/LCP 由独立脚本 `test/perf/firstscreen.js` 测量（见 §4；`--profile firstscreen` 仍退出码 2 并提示）；首屏口径见 `docs/22` §3/§4。
+- `run_perf.py` 不含首屏测量：首屏 FCP/LCP 由独立脚本 `test/perf/firstscreen.js` 测量（见 §4；`--profile firstscreen` 仍退出码 2 并提示）；首屏口径与现行读数见 `docs/22` §1 与 §3/§4。
 - 写负载覆盖「借书→续借→还书」与「预约→取消」（`--writes`）以及「借书→赔偿登记→罚金缴款→补回库存」（`--writes-fines`；与 `--writes` 互斥，需覆盖两类时分别运行两次）；`--writes` / `--writes-fines` 会真实写库，仅对 `library_db_perf` 等专用库使用。
 - Docker 限额模拟在外部做（compose 的 `cpus`/`mem_limit` 或 `docker update`），并用 `--env-desc` 标注「模拟档」。
 
@@ -119,18 +121,18 @@ python test/perf/run_perf.py --profile medium --writes-fines --data-profile M   
 ```powershell
 $env:LIBMS_DB_PWD = "***"      # 必填：测试库口令（脚本不提供默认值）
 python test/perf/bench_audit_rules.py --dry-run   # 只看计划，不建库
-python test/perf/bench_audit_rules.py             # 实跑（约 1-3 分钟）
+python test/perf/bench_audit_rules.py             # 实跑（约 1-3 分钟，视机器而定）
 ```
 
 - `bench_audit_rules.py` 会创建并 DROP 探针库 `library_all14`，只对测试库执行；结束后删除 `test/perf/_tmp`。
-- `bench_api.py` 需要先起后端；其它环境变量与参数见脚本头部说明（注意其灌数会写 `library_db`，仅用于演示库上的旧口径）。
-- `verify_audit_rules.py` 用法见脚本头部说明与 `docs/22` §5.1。
+- `bench_api.py` 需要先起后端，其他环境变量与参数见脚本头部说明。**注意**：它直接向 `library_db` 灌入万级数据（1 万图书 + 5 万借阅记录）；清理调用的 `reset_seed()` 要求显式设置 `LIBMS_TEST_DB`（重置 `library_db` 还需 `LIBMS_TEST_DB_ALLOW_MAIN=1`），否则会被护栏拒绝或重置到其他库，而脚本不检查其返回值仍继续执行，万级数据可能留在演示库。除非明确要复跑旧口径，否则不要运行，更不要对重要数据运行。
+- `verify_audit_rules.py` 用法见脚本头部说明与 `docs/22` §5.1；它会创建并 DROP 探针库 `library_audit_probe2`，只应对测试库执行。
 - 报告输出在 `test/artifacts/`（运行时生成，不入库）；请以自己本次运行生成的报告与环境信息为准。
 - 已知历史参考：2026-10-24 在万级数据上巡检 14 项串行 SQL 约 925 ms（最慢 R1 98 ms）；这是单次样本、未记录测试机硬件，不构成任何环境下的承诺。
 
 ## 4. 首屏测量：`firstscreen.js`
 
-独立脚本（不接进 `run_perf.py`）：用 headless Chromium 测量生产构建页面的首屏指标，冷/热缓存分开采样，输出 `summary.json` + `summary.md`。前置：前端已 `npm run build`，产物经静态服务器 / `vite preview` / Nginx 提供（默认 `http://127.0.0.1:4173/`；**不测开发服务器 5173**）；Playwright 使用项目既有依赖 `test/browser/node_modules/playwright`。
+独立脚本（不接进 `run_perf.py`）：用 headless Chromium 测量生产构建页面的首屏指标，冷/热缓存分开采样，输出 `summary.json` + `summary.md`；首屏口径与现行读数见 `docs/22` §1 与 §3/§4。前置：前端已 `npm run build`，产物经静态服务器 / `vite preview` / Nginx 提供（默认 `http://127.0.0.1:4173/`；**不测开发服务器 5173**）；Playwright 使用项目既有依赖 `test/browser/node_modules/playwright`。
 
 ```powershell
 node test/perf/firstscreen.js --url http://127.0.0.1:4173/ --runs 5
@@ -155,7 +157,7 @@ node test/perf/firstscreen.js --help
 
 **输出与退出码**
 
-- `summary.json`：`tool` / `version` / `generated_at` / `url` / `runs` / `chromium_version` / `metrics`（cold、warm 各自的有效样本数与各指标 `n` / `median` / `max`）/ `samples`（逐样本原始值）/ `notes`。
+- `summary.json`：`tool` / `version` / `generated_at` / `url` / `runs` / `chromium_version` / `headless` / `metrics`（cold、warm 各自的 `total_samples`、`valid_samples` 与各指标 `n` / `median` / `max`）/ `samples`（逐样本原始值）/ `notes`。
 - `summary.md`：人读报告（头信息、冷/热两张中位数/最大值表、口径与限制、样本明细）。
 - 终端打印冷/热各指标中位数与报告路径；缺值（`null`）不参与统计，报告中给出各指标有效样本数。
 - 退出码：`0` 成功；`1` 数据不足（某口径零有效样本，或 FCP/LCP 等指标在两种口径下均未采到有效值）；`2` 参数错误、Playwright/Chromium 启动失败或页面导航失败。
@@ -215,3 +217,5 @@ python test/perf/stats_consistency.py --base-url http://127.0.0.1:8080 --db libr
 还原失败（UPDATE/DELETE 未生效或校验不符）一律 `[FAIL]`（退出码 1）并打印需人工检查的 SQL 与记录 id。
 
 **退出码**：`0` 全部通过；`1` 存在 `[FAIL]`；`2` 参数/环境错误（`--db` 护栏拒绝、`--base-url` 非法、后端不可达、登录失败、mysql 客户端缺失或数据库不可用等）。`--external-check` 的 `[SKIP]` 不影响退出码。
+
+统计计数的实现与读路径口径见 `docs/22` §5.3/§5.4。
