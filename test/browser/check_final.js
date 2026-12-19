@@ -59,10 +59,14 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   pass('R2 图书检索列表渲染', (searchText || '').trim().length > 10, 'len=' + (searchText || '').trim().length);
 
   // 3. 我的借阅四 Tab（预约页签为 2026-10-22 新增）
-  await page.locator(menuTid('/my-borrow')).first().click().catch(() => {});
+  const myBorrowMenu = page.locator(menuTid('/my-borrow')).first();
   // 2026-10-28（CI）：Linux runner 上 vite dev 首次访问该路由要按需编译，固定 sleep 会在
-  // tab 渲染前取值（表现为 tabs 为空、断言 detail 为空串）。改为等真实条件。
-  await page.waitForSelector('[data-testid="myborrow-tabs"] .el-tabs__item', { timeout: 15000 }).catch(() => {});
+  // tab 渲染前取值（表现为 tabs 为空、断言 detail 为空串）。改为等真实条件；
+  // 2026-12-19：冷启动首次编译在低配/高负载机器上可能超过 15s，放宽到 45s 并先等 URL 切到目标页。
+  await myBorrowMenu.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  await myBorrowMenu.click({ timeout: 10000 }).catch(() => {});
+  await page.waitForURL(u => u.pathname.includes('/my-borrow'), { timeout: 30000 }).catch(() => {});
+  await page.waitForSelector('[data-testid="myborrow-tabs"] .el-tabs__item', { timeout: 45000 }).catch(() => {});
   const tabs = await page.locator('[data-testid="myborrow-tabs"] .el-tabs__item').allTextContents();
   const expectedTabs = ['在借', '预约', '历史', '罚金'];
   pass('R3 我的借阅四Tab', expectedTabs.every((x) => tabs.some((t) => t.includes(x))), tabs.join(','));

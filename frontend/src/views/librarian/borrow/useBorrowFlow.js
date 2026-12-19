@@ -28,16 +28,24 @@ export function useBorrowFlow({
 
   let readerTimer = null
   let bookTimer = null
+  let readerQuerySeq = 0
+  let bookQuerySeq = 0
 
   // —— 借书：读者查询 ——
   async function queryReaders() {
+    if (readerTimer) {
+      clearTimeout(readerTimer)
+      readerTimer = null
+    }
     if (!readerKeyword.value) {
       msg.warning('请输入读者证号或姓名')
       return
     }
+    const seq = ++readerQuerySeq
     loading.value = true
     try {
       const res = await searchReaders(readerKeyword.value)
+      if (seq !== readerQuerySeq) return
       readerList.value = res.data || []
       selectedReader.value = null
       if (readerList.value.length === 0) {
@@ -46,7 +54,7 @@ export function useBorrowFlow({
     } catch (e) {
       return
     } finally {
-      loading.value = false
+      if (seq === readerQuerySeq) loading.value = false
     }
   }
 
@@ -68,6 +76,10 @@ export function useBorrowFlow({
 
   // —— 借书：图书查询（仅看有库存） ——
   async function searchBooks() {
+    if (bookTimer) {
+      clearTimeout(bookTimer)
+      bookTimer = null
+    }
     if (!selectedReader.value) {
       msg.warning('请先选择读者')
       return
@@ -76,9 +88,11 @@ export function useBorrowFlow({
       msg.warning('请输入书名 / 作者 / ISBN')
       return
     }
+    const seq = ++bookQuerySeq
     loading.value = true
     try {
       const res = await listBooks({ keyword: bookKeyword.value, onlyStock: true })
+      if (seq !== bookQuerySeq) return
       bookList.value = res.data.records || []
       selectedBook.value = null
       if (bookList.value.length === 0) {
@@ -87,7 +101,7 @@ export function useBorrowFlow({
     } catch (e) {
       return
     } finally {
-      loading.value = false
+      if (seq === bookQuerySeq) loading.value = false
     }
   }
 
@@ -149,22 +163,26 @@ export function useBorrowFlow({
   // —— 输入即搜（300ms 防抖）：保留「查询」按钮以兼容扫码枪与测试断言 ——
   watch(readerKeyword, (v) => {
     if (readerTimer) clearTimeout(readerTimer)
+    readerTimer = null
     if (!v) {
       readerList.value = []
       return
     }
     readerTimer = setTimeout(() => {
+      readerTimer = null
       if (!selectedReader.value) queryReaders()
     }, 300)
   })
 
   watch(bookKeyword, (v) => {
     if (bookTimer) clearTimeout(bookTimer)
+    bookTimer = null
     if (!v) {
       bookList.value = []
       return
     }
     bookTimer = setTimeout(() => {
+      bookTimer = null
       if (selectedReader.value) searchBooks()
     }, 300)
   })

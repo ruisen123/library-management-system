@@ -15,23 +15,30 @@ export function useReturnFlow({ selectedReader, submitting, loading, loadReaderC
   const returnList = ref([])
 
   let returnTimer = null
+  let returnQuerySeq = 0
 
   // —— 还书 ——
   async function queryReturnReaders() {
+    if (returnTimer) {
+      clearTimeout(returnTimer)
+      returnTimer = null
+    }
     if (!returnReaderKeyword.value) {
       msg.warning('请输入读者证号或姓名')
       return
     }
+    const seq = ++returnQuerySeq
     loading.value = true
     try {
       const res = await searchReaders(returnReaderKeyword.value)
+      if (seq !== returnQuerySeq) return
       returnReaderList.value = res.data || []
       returnReader.value = null
       returnList.value = []
     } catch (e) {
       return
     } finally {
-      loading.value = false
+      if (seq === returnQuerySeq) loading.value = false
     }
   }
 
@@ -113,11 +120,13 @@ export function useReturnFlow({ selectedReader, submitting, loading, loadReaderC
 
   watch(returnReaderKeyword, (v) => {
     if (returnTimer) clearTimeout(returnTimer)
+    returnTimer = null
     if (!v) {
       returnReaderList.value = []
       return
     }
     returnTimer = setTimeout(() => {
+      returnTimer = null
       if (!returnReader.value) queryReturnReaders()
     }, 300)
   })
