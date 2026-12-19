@@ -1,17 +1,18 @@
 # LibMS 图书借阅管理系统 · 后端
 
-基于 **Spring Boot 3.2.5 + MyBatis-Plus 3.5.5 + MySQL 8.0** 的图书借阅管理系统后端，对应设计文档 `docs/05_设计文档总览.md`。
+基于 **Spring Boot 3.5.16 + MyBatis-Plus 3.5.5 + MySQL 8.0** 的图书借阅管理系统后端，对应设计文档 `docs/05_设计文档总览.md`。
 
 ## 技术栈
 
 | 组件 | 说明 |
 |------|------|
-| Spring Boot 3.2.5 | 基础框架（JDK 21） |
+| Spring Boot 3.5.16 | 基础框架（JDK 21） |
 | MyBatis-Plus 3.5.5 | ORM，免写基础 CRUD + 分页插件 |
 | MySQL 8.0 | 数据库（库名 `library_db`） |
 | jjwt 0.12.5 | 登录令牌（JWT） |
-| Knife4j 4.5.0 | 接口文档（`/doc.html`） |
+| Knife4j 5.0.0 | 接口文档（`/doc.html`） |
 | Hutool 5.8.27 | 工具库（BCrypt 密码加密等） |
+| EasyExcel 4.0.3（POI 5.4.0） | Excel 批量导入与报表导出 |
 
 ## 目录结构
 
