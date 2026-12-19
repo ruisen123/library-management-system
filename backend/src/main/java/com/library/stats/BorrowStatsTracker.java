@@ -33,12 +33,12 @@ import java.util.function.LongSupplier;
  * 借阅统计写穿计数器（唯一生产实现，单实例进程内状态）。
  *
  * 写路径：borrow/returnBook/compensate 事务提交后（afterCommit）只做内存 O(1) 增量；
- * 回滚不改变计数。afterCommit 内绝不访问 DB / 开启新事务。读路径：O(1) 读内存字段，
- * 仅首次使用 / 跨天 / dirty / MAX(id) 变化时在锁内访问 DB 重建。
+ * 回滚不改变计数。afterCommit 内绝不访问 DB / 开启新事务。读路径：每次读前先在锁外做一次
+ * O(1) 的 SELECT COALESCE(MAX(id), 0) 探测，再在锁内 O(1) 读内存字段；仅首次使用 / 跨天 / dirty / MAX(id) 变化时在锁内访问 DB 重建。
  *
  * 重建与并发提交回调的防双计/防漏计（核心不变量）：
  * 1. 每个写穿事件分配全局唯一 token；事务内数据库写入成功后、提交前，先把
- *    PendingEvent(token,type,day,recordId) 放进 pendingByToken（ConcurrentHashMap，不加本类锁），
+ *    PendingEvent(token,type,day,recordId,bookId) 放进 pendingByToken（ConcurrentHashMap，不加本类锁），
  *    不以记录 id 为 key，因此同一记录的 BORROW→RETURN/COMPENSATE 回调即使重叠也不会互相覆盖。
  * 2. 重建在持有 lock 时开一个 REPEATABLE READ 只读事务（一致性快照）做全部聚合，
  *    最后在同一快照内查询 pending 事件的 recordId 对应行，按事件类型判断该 token 是否已被快照计入：

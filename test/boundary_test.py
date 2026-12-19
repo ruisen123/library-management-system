@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """LibMS 边界输入回归测试（第十八轮 M-14 沉淀为常规资产）
 
-覆盖三类边界（docs/40 元审查列出的"四类边界输入"去掉浏览器层一类）：
+覆盖三类边界输入（接口层边界场景，不含浏览器层）：
   ① 可空字段传空串（≠ 省略字段）—— 第七轮 "" 占唯一索引位 / 第九轮 R9-1 空值兜底 的回归防线
   ② 超长值跨列宽 —— title 超长 / 超长 keyword / 超长 X-Forwarded-For（防"外部可控值入库"炸库）
   ③ 异常 token —— 超长 / 伪造
-第 ④ 类"伪造 localStorage 态"属浏览器层，见 %TEMP%\\pwcheck\\refresh_fix.js 的 C4-C7 用例。
+第 ④ 类"伪造 localStorage 态"属浏览器层，见 test/browser/refresh_fix.js 的 C4-C7 用例。
 
 用法（**必须先重置种子**）：
     mysql -u root -p --default-character-set=utf8mb4 < docs/04_数据库设计.sql

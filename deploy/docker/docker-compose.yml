@@ -81,7 +81,7 @@ services:
         condition: service_healthy
     healthcheck:
       # 探测的真实语义（2026-10-24 审计修正）：后端统一"HTTP 200 承载业务码"
-      # （AuthInterceptor.java:114 setStatus(200)），无令牌访问 /books 恒为 HTTP 200，
+      # （AuthInterceptor.java:121 response.setStatus(200)），无令牌访问 /books 恒为 HTTP 200，
       # 401 只出现在响应体里 —— 下面的 401 分支实际不会命中，只证明"进程已就绪并能响应 HTTP"。
       # 特别注意：数据库不可用时 /books 仍返回 200（无令牌在 AuthInterceptor.java:47-50 提前返回，
       # 不会走到查库），故 healthy ≠ DB 连通；需要真探数据库请另加依赖 DB 的探针。

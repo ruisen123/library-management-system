@@ -120,7 +120,7 @@ public class BorrowServiceImpl implements BorrowService {
             throw new BusinessException("库存不足或图书信息已变化，请重试");
         }
 
-        // 3. 读者在借数 +1（条件更新同时约束读者级额度上限，避免并发下突破：
+        // 6. 读者在借数 +1（条件更新同时约束读者级额度上限，避免并发下突破：
         //    预检通过后若额度已满，本次更新影响行数为 0，随事务整体回滚）
         int userRows = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, userId)
@@ -132,7 +132,7 @@ public class BorrowServiceImpl implements BorrowService {
             throw new BusinessException("借阅额度不足或账号状态异常，请刷新后重试");
         }
 
-        // 4. 插入借阅流水
+        // 7. 插入借阅流水
         BorrowRecord record = new BorrowRecord();
         record.setUserId(userId);
         record.setBookId(bookId);

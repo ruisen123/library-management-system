@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""LibMS 预约排队回归（批次 B）
+"""LibMS 预约排队回归
 
 覆盖：
   [1] 预约入口：无副本时排队；有可借副本且无人排队时直接预留（2026-10-22 起现行语义）；
@@ -66,7 +66,7 @@ def create_reader(at, username, real_name):
 
 
 print("=" * 72)
-print("LibMS 预约排队回归（批次 B）")
+print("LibMS 预约排队回归")
 print("=" * 72)
 
 # 种子基线（重复执行时提示）
@@ -201,7 +201,7 @@ check("3.8 副本归还后队首顺延给丙（待取书）", len(ready3) == 1, 
 print("\n[4] 过期回收")
 db_one(f"UPDATE reservation SET expire_time=DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id={r_c.get('id')};")
 _c, b = req("POST", "/reservations/expire", token=A)
-# 2026-10-24（D2-05）：该端点仅系统管理员（ReservationController.java:79-80），
+# 2026-10-24：该端点仅系统管理员（ReservationController.java:80-81，@PostMapping("/expire") 与 @RequireRole(ADMIN)），
 # 原套件只用 admin 调过一次、零负向保护——"仅 ADMIN"这个口径（权限口径修正依据）无人守门。
 # 负向断言并入本条目（等价替换，不新增计数 → 套件总项数不变）。
 _c, b_lib = req("POST", "/reservations/expire", token=L)
@@ -296,7 +296,7 @@ db_one(f"DELETE FROM borrow_record WHERE book_id={book_id};")
 req("DELETE", "/books/" + str(book_id), token=L)
 for uid in (uid1, uid2, uid3, uid4):
     req("DELETE", "/users/" + str(uid), token=A)
-# 2026-10-24（D2-10）：不再接受 None——查询失败（mysql 不可用/SQL 出错）此前会被判成"清理完毕"
+# 2026-10-24：不再接受 None——查询失败（mysql 不可用/SQL 出错）此前会被判成"清理完毕"
 check("6.2 临时数据清理完毕",
       db_one(f"SELECT COUNT(*) FROM reservation WHERE book_id={book_id};") == "0"
       and db_one(f"SELECT COUNT(*) FROM book WHERE isbn='{isbn}' AND deleted=0;") == "0")

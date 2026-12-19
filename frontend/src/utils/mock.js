@@ -5,7 +5,7 @@
  * 数据来源：与 docs/04_数据库设计.sql 的测试数据保持一致。
  */
 
-// —— 业务规则常量（与 docs/05 总览一致）——
+// —— 业务规则常量（默认值与后端 libms.rules.* 一致）——
 const RULE = { maxBorrow: 5, borrowDays: 30, renewDays: 30, finePerDay: 0.5 }
 
 // —— 深拷贝工具：mock 数据可变，需与初始快照隔离 ——
@@ -873,7 +873,7 @@ function route(url, method, config) {
     return { code: 200, msg: 'ok', data }
   }
 
-  // 借阅规则（只读）：取值须与后端 FineConstant 保持一致
+  // 借阅规则（只读）：与后端 libms.rules.*（RuleProperties，经 GET /rule/config 返回）默认值保持一致
   if (path === '/rule/config' && method === 'get') {
     return {
       code: 200,

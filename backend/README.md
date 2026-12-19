@@ -19,14 +19,21 @@
 ```
 src/main/java/com/library/
 ├── annotation/    # 自定义注解（@RequireRole 角色权限）
+├── audit/         # 运行时数据一致性巡检（只读执行器 / 规则门面 / SQL 提供者）
+│   └── rules/     # 巡检规则族 Provider（借阅 / 罚金 / 软删）与有序注册表
 ├── common/        # Result / ResultCode / LoginUser / 常量 / 全局异常
 ├── config/        # 配置（CORS / MyBatis-Plus 分页 / WebMvc / Knife4j）
 ├── controller/    # 控制层（RESTful）
 ├── dto/           # 请求参数对象
 ├── entity/        # 实体（对应 10 张表）
+├── event/         # 站内通知业务事件（NotificationEvent）
+├── filter/        # 应用层过滤器（接口文档面开关 / 请求 ID / 请求体与上传大小限制）
 ├── interceptor/   # 登录认证拦截器
+├── listener/      # 通知事件监听器（事务提交后落库）
 ├── mapper/        # MyBatis-Plus Mapper
 ├── service/       # 服务层（接口 + impl）
+├── stats/         # 借阅统计写穿计数器（BorrowStatsProvider / BorrowStatsTracker）
+├── task/          # 定时任务（预约过期回收 / 通知提醒 / 邮件投递）
 ├── utils/         # 工具（JwtUtils / UserContext）
 └── vo/            # 响应数据对象
 ```
@@ -82,7 +89,7 @@ mvn test                                   # 全部 170 项：50 项纯逻辑单
 mvn test -Dtest='!*IntegrationTest'        # 只跑 50 项纯逻辑单测（不需要 MySQL）
 ```
 
-- 集成测试：`BorrowServiceIntegrationTest` 18 项 / `ReservationServiceIntegrationTest` 6 项 / `AuthServiceIntegrationTest` 15 项（注册防提权、登录防爆破与锁定、密码指纹改密后旧令牌失效、拦截器 401/403、服务端登出令牌吊销、multipart 登录前 401/超限前 413 守卫）/ `BorrowStatsTrackerIntegrationTest` 21 项（写穿统计计数：借/还/续借/赔偿与 DB 逐项一致、回滚不计数、并发借还与并发对账、外部 SQL 改插删与库重置收敛、空闲重算新语义、同记录 BORROW→RETURN/COMPENSATE 回调重叠 token 级防双计、未初始化 dirty 重建、重建与在途提交竞态防双计/防漏计、按书 held（在借+已赔偿）计数及 BookServiceImpl.update 库存自洽等价性）/ `BorrowStatsCrossDayIntegrationTest` 2 项（注入可变 Clock 验证跨天与 dirty 延迟重建）；纯逻辑另有 `GlobalExceptionHandlerTest` 2 项（业务失败 500 与系统异常 503 分码）。用 `@SpringBootTest` 起完整 Spring 上下文，连**独立测试库 `library_db_junit`**（每次测试前用 `../docs/04_数据库设计.sql` 重置表），**不会触碰 `library_db`**。
+- 集成测试（全部 JUnit 共 25 个测试类 / 170 项 = 50 项纯逻辑 + 120 项集成；集成测试共 17 个测试类 / 120 项，下列为部分示例）：`BorrowServiceIntegrationTest` 18 项 / `ReservationServiceIntegrationTest` 6 项 / `AuthServiceIntegrationTest` 15 项（注册防提权、登录防爆破与锁定、密码指纹改密后旧令牌失效、拦截器 401/403、服务端登出令牌吊销、multipart 登录前 401/超限前 413 守卫）/ `BorrowStatsTrackerIntegrationTest` 21 项（写穿统计计数：借/还/续借/赔偿与 DB 逐项一致、回滚不计数、并发借还与并发对账、外部 SQL 改插删与库重置收敛、空闲重算新语义、同记录 BORROW→RETURN/COMPENSATE 回调重叠 token 级防双计、未初始化 dirty 重建、重建与在途提交竞态防双计/防漏计、按书 held（在借+已赔偿）计数及 BookServiceImpl.update 库存自洽等价性）/ `BorrowStatsCrossDayIntegrationTest` 2 项（注入可变 Clock 验证跨天与 dirty 延迟重建）；纯逻辑另有 `GlobalExceptionHandlerTest` 2 项（业务失败 500 与系统异常 503 分码）等（纯逻辑共 8 个测试类 / 50 项）。用 `@SpringBootTest` 起完整 Spring 上下文，连**独立测试库 `library_db_junit`**（每次测试前用 `../docs/04_数据库设计.sql` 重置表），**不会触碰 `library_db`**。
 - 默认连接 `localhost:3306`、`root/123456`；可用 `LIBMS_JUNIT_DB_HOST/PORT/USER/PWD/NAME` 环境变量覆盖（CI 的 MySQL service 即通过环境变量注入）。
 - 本机没有 MySQL 时集成测试会以明确的报错信息失败（不会静默跳过）；只跑纯逻辑单测请加 `-Dtest='!*IntegrationTest'`。
 

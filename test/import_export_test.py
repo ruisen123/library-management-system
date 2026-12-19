@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""LibMS Excel 批量导入 / 报表导出回归（批次 C）
+"""LibMS Excel 批量导入 / 报表导出回归
 
 覆盖：
   [1] 导入模板：可下载、表头正确、说明页存在、读者无权限
@@ -69,7 +69,7 @@ def login(u, p="123456"):
 
 
 print("=" * 72)
-print("LibMS Excel 批量导入 / 报表导出回归（批次 C）")
+print("LibMS Excel 批量导入 / 报表导出回归")
 print("=" * 72)
 
 expect = {"sys_user": 6, "category": 4, "publisher": 4, "book": 6,

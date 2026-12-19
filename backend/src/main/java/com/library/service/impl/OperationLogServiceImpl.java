@@ -94,7 +94,7 @@ public class OperationLogServiceImpl implements OperationLogService {
         if (StrUtil.isNotBlank(keyword)) {
             // 关键词匹配 操作详情 / 操作类型 / 操作人姓名（先按姓名解析出用户 ID）
             // 关键字按字面量匹配（%/_ 已转义，显式 ESCAPE，2026-10-24 审计修复）；
-            // 列名 = operation_log.detail/operation、sys_user.real_name（docs/04_数据库设计.sql:44,189-190）
+            // 列名 = operation_log.detail/operation、sys_user.real_name（docs/04_数据库设计.sql:44,190-191）
             String like = SqlLikeUtils.likePattern(keyword);
             List<Long> userIds = sysUserMapper.selectList(
                             new LambdaQueryWrapper<SysUser>()

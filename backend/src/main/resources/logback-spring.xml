@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   LibMS 日志配置
-  目的（docs/28 N12-3）：
+  目的：
     1) 请求关联 ID：pattern 中的 %X{requestId} 由 RequestIdFilter 注入，用于把同一请求的多条日志聚合；
     2) 日志滚动：应用日志落到 logs/libms.log 并按「大小 + 日期」滚动，保留 30 天 / 上限 2GB，
        修复原先 `nohup ... > app.log` 单文件无限增长的问题。
@@ -12,7 +12,7 @@
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
     <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
 
-    <!-- 滚动文件：带请求关联 ID；日志目录可通过 LOG_PATH 环境变量覆盖（默认工作目录下 logs/） -->
+    <!-- 滚动文件：带请求关联 ID；日志目录由 Spring 属性 logging.file.path（springProperty 名 LOG_PATH，对应环境变量 LOGGING_FILE_PATH）覆盖，默认工作目录下 logs/ -->
     <springProperty scope="context" name="LOG_PATH" source="logging.file.path" defaultValue="logs"/>
     <property name="FILE_LOG_PATTERN"
               value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{requestId:-}] [%thread] %logger{36} - %msg%n"/>

@@ -162,11 +162,11 @@ before_counts = {}
 before_checksums = {}
 for t in BUSINESS_TABLES:
     before_counts[t] = C.db_one("SELECT COUNT(*) FROM " + t + ";")
-    # 2026-10-24（D2-03）：逐表 CHECKSUM——"行数不变但行内值被改"的写操作才算检得出
+    # 2026-10-24：逐表 CHECKSUM——"行数不变但行内值被改"的写操作才算检得出
     before_checksums[t] = C.db_one("CHECKSUM TABLE " + t + ";")
 book1_stock_before = C.db_one("SELECT stock FROM book WHERE id=1;")
 
-# 2026-10-24（D2-12）：记录"实际注入过的 book.id 集合"，finally 只按该集合回滚，
+# 2026-10-24：记录"实际注入过的 book.id 集合"，finally 只按该集合回滚，
 # 不再对固定 6 本各 +1（原写法只注入 id=1 却给 1,2,3,4,5,6 加库存 → 单独跑留脏数据）
 injected_ids = set()
 

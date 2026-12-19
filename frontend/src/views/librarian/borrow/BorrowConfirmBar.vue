@@ -5,7 +5,7 @@
         <span class="confirm-reader">{{ selectedReader.realName }}</span>
         <el-icon class="confirm-arrow"><Right /></el-icon>
         <span class="confirm-book">《{{ selectedBook.title }}》</span>
-        <span class="confirm-due">应还 {{ borrowDueDate() }}</span>
+        <span class="confirm-due">应还 {{ borrowDueDate(borrowDays) }}</span>
       </template>
       <template v-else>请依次选择读者与图书</template>
     </div>
@@ -21,12 +21,13 @@
 </template>
 
 <script setup>
-import { borrowDueDate } from './borrowUtils'
+import { borrowDueDate, DEFAULT_BORROW_DAYS } from './borrowUtils'
 
 defineProps({
   selectedReader: { type: Object, default: null },
   selectedBook: { type: Object, default: null },
-  submitting: { type: Boolean, default: false }
+  submitting: { type: Boolean, default: false },
+  borrowDays: { type: Number, default: DEFAULT_BORROW_DAYS }
 })
 const emit = defineEmits(['confirm'])
 </script>
@@ -34,7 +35,7 @@ const emit = defineEmits(['confirm'])
 <style scoped>
 /* ===== 底部确认条：统一卡片 + 按钮右对齐 =====
    —— 原来静置就用 shadow-card-hover（比全站卡片重一档）+ 1px 描边 + 14px 纵向内边距，
-      是第三套卡片形态（docs/13 B-02）。现只留布局，视觉交给 .libms-card；
+      是第三套卡片形态（与全站卡片唯一定义不一致）。现只留布局，视觉交给 .libms-card；
       强调感由主色按钮本身承担，不再靠特殊阴影。 */
 .confirm-bar {
   /* 2026-12-07：原缺 display:flex，「确认借出」按钮掉到第二行左对齐 */

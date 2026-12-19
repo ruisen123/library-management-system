@@ -69,7 +69,7 @@ public class BookServiceImpl implements BookService {
         LambdaQueryWrapper<Book> wrapper = new LambdaQueryWrapper<>();
         if (StrUtil.isNotBlank(keyword)) {
             // 关键字按字面量匹配（%/_ 已转义，显式 ESCAPE，2026-10-24 审计修复）；
-            // 列名 = book.title / book.author / book.isbn（docs/04_数据库设计.sql:98-100）
+            // 列名 = book.isbn / book.title / book.author（docs/04_数据库设计.sql:98-100，依次对应）
             String like = SqlLikeUtils.likePattern(keyword);
             wrapper.and(w -> w.apply(SqlLikeUtils.likeCondition("title"), like)
                     .or().apply(SqlLikeUtils.likeCondition("author"), like)

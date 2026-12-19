@@ -3,7 +3,7 @@
 本目录 6 张 `<isbn>.jpg` 是**本项目自制的示例封面**：取下列 **CC0 / 公有领域**图片为底图，经裁剪、压暗、叠加书名与作者文字合成，供演示种子数据展示使用。
 它们**不是**对应图书的真实出版社封面；底图与成品均不构成对任何出版社封面设计的复制。
 
-| 文件（书名） | 底图来源（Wikimedia Commons） | 作者 | 底图许可 |
+| 文件（书名） | 底图来源 | 作者 | 底图许可 |
 |---|---|---|---|
 | `9787111544937.jpg`（深入理解计算机系统） | StockSnap「Computer Chip」（ID `IOZ1RNUBRY`，`https://cdn.stocksnap.io/img-thumbs/960w/IOZ1RNUBRY.jpg`，经 Openverse 索引标注 CC0 1.0） | Lenharth Systems | CC0 1.0 |
 | `9787111407010.jpg`（算法导论） | [File:Hedge maze in Parque São Roque da Lameira 5.jpg](https://commons.wikimedia.org/wiki/File:Hedge_maze_in_Parque_S%C3%A3o_Roque_da_Lameira_5.jpg) | Joseolgon | CC0 1.0 |

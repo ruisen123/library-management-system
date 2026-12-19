@@ -96,7 +96,7 @@ BROWSER_SUITES = [
 #   断言数维持 37；本地实测 37/37，故期望数为 37。
 ("browser_ui_consistency", "test/browser/ui_consistency.js", "js", 37),
 ]
-# 专项套件（2026-10-24 D2-04 注册）：照跑、单列、但不计入 20 套件 612 项主口径
+# 专项套件（2026-10-24 注册）：照跑、单列、但不计入 20 套件 612 项主口径
 # （与 test/mail/run_mail_test.py 独立执行同一思路；浏览器专项跟随 --browser 约定）。
 # 理由：10-23 修复的 4 类关键行为（重复在借 / 锁定放行+LOGIN_LOCKED / 库存增加顺延 /
 # 统计占比基准）在 612 项内零保护，对应断言原本只在未注册的这两个脚本里。
@@ -129,13 +129,13 @@ def _file_sha256(path):
 
 
 def code_fingerprint(root):
-    """(jar sha256, 种子 SQL sha256)——报告头自证主口径 612 项对应哪一版代码（D2-14）。"""
+    """(jar sha256, 种子 SQL sha256)——报告头自证主口径 612 项对应哪一版代码。"""
     return (_file_sha256(os.path.join(root, "backend", "target", "libms-backend-1.0.0.jar")),
             _file_sha256(os.path.join(root, "docs", "04_数据库设计.sql")))
 
 
 def _dir_sha256(root_dir, extra_files=()):
-    """目录树指纹：按相对路径排序累加（路径 + 内容）。用于前端源码这类「改一个 .vue 就该让旧报告失效」的场景（R3-P1-06）。"""
+    """目录树指纹：按相对路径排序累加（路径 + 内容）。用于前端源码这类「改一个 .vue 就该让旧报告失效」的场景。"""
     h = hashlib.sha256()
     files = []
     for dirpath, _dirs, names in os.walk(root_dir):
@@ -156,7 +156,7 @@ def _dir_sha256(root_dir, extra_files=()):
 
 
 def frontend_fingerprint(root):
-    """(前端源码树 sha256, node 版本)——74 项浏览器断言的被测对象只有前端，只记 jar/docs 会让「改一个 .vue 后旧报告仍可冒充本版前端的证据」（R3-P1-06）。"""
+    """(前端源码树 sha256, node 版本)——74 项浏览器断言的被测对象只有前端，只记 jar/docs 会让「改一个 .vue 后旧报告仍可冒充本版前端的证据」。"""
     fe = os.path.join(root, "frontend")
     tree = _dir_sha256(os.path.join(fe, "src"),
                        [os.path.join(fe, "package-lock.json"), os.path.join(fe, "vite.config.js")])
@@ -242,7 +242,7 @@ def run_suite(name, rel_path, kind, expect, root, need_reset=True):
         if not ok:
             rec["note"] = f"种子重置失败：{msg}"
             return rec
-        # 2026-10-24（D2-15）：重置后立即按 _common.BASELINE（10 表口径，含 notification）
+        # 2026-10-24：重置后立即按 _common.BASELINE（10 表口径，含 notification）
         # 核对一次——DROP 失败/导入不全时不再把脏数据带进本轮而套件仍报绿
         bad = C.baseline_ok()
         if bad is None or bad:
@@ -270,7 +270,7 @@ def run_suite(name, rel_path, kind, expect, root, need_reset=True):
         out = (r.stdout or "") + "\n" + (r.stderr or "")
     except subprocess.TimeoutExpired as e:
         rec["code"] = "TIMEOUT"
-        # 超时前的部分输出必须保留（2026-10-24 R3-D2）：此前 out 被清空，
+        # 超时前的部分输出必须保留（2026-10-24）：此前 out 被清空，
         # 报告里只剩一句"超时"，既无失败明细也无尾行，等于排查无门。
         # capture_output+text 时 e.stdout 为 str；若为 bytes 一并兼容。
         def _as_text(v):
@@ -299,7 +299,7 @@ def run_suite(name, rel_path, kind, expect, root, need_reset=True):
         _key = [ln for ln in _env_lines if "[ENV-BLOCKED]" in ln or "复验方法" in ln]
         rec["tail"] = "\n".join(_key or _env_lines[-4:])
         return rec
-    # 2026-10-25（D-10）：失败行同样是硬门禁，防止 exit 0 + 期望通过数 + 中途 FAIL 被放过
+    # 2026-10-25：失败行同样是硬门禁，防止 exit 0 + 期望通过数 + 中途 FAIL 被放过
     if rec["ok"] and rec["failed"] not in (0, None):
         rec["ok"] = False
         rec["note"] = (rec["note"] + "；" if rec["note"] else "") + f"失败行 {rec['failed']} 条"
@@ -307,16 +307,16 @@ def run_suite(name, rel_path, kind, expect, root, need_reset=True):
     tail_lines = non_empty[-4:]
     # 失败明细必须留档：浏览器套件把 [FAIL] 打在输出中段，只存尾 4 行会导致
     # "24/25 但查不到是哪条断言失败"（2026-10-22 16:28 那轮实际踩过）
-    # 2026-10-24（D2-02）：补 "| FAIL |" —— api_test.py:230 的失败行正是该格式，
+    # 2026-10-24：补 "| FAIL |" —— api_test.py:230 的失败行正是该格式，
     # 不含 [FAIL]、也不以 ✗ 开头，此前 31 项套件的失败明细整段丢失
     fail_lines = [ln for ln in non_empty
                   if "[FAIL]" in ln or "| FAIL |" in ln or ln.lstrip().startswith("✗")
                   or "[BASELINE FAIL]" in ln or ln.lstrip().startswith("FATAL")
                   or ln.lstrip().startswith("Traceback")]
-    # 2026-10-24（D2-01）：SKIP/守卫分支显式列出并计数，不再静默缩量
+    # 2026-10-24：SKIP/守卫分支显式列出并计数，不再静默缩量
     skip_lines = [ln for ln in non_empty if "[SKIP]" in ln]
     rec["skips"] = len(skip_lines)
-    # 同一行可能同时含 [FAIL] 与 [SKIP]，直接相加会重复计数（2026-10-24 R3-D2）；去重且保持先后顺序
+    # 同一行可能同时含 [FAIL] 与 [SKIP]，直接相加会重复计数（2026-10-24）；去重且保持先后顺序
     marks = list(dict.fromkeys(fail_lines + skip_lines))
     if marks:
         rec["tail"] = "\n".join(marks + ["--- （以下为输出结尾） "] + tail_lines)
@@ -326,7 +326,7 @@ def run_suite(name, rel_path, kind, expect, root, need_reset=True):
             rec["note"] = (rec["note"] + "；" if rec["note"] else "") + f"跳过分支 {len(skip_lines)} 处"
     else:
         rec["tail"] = "\n".join(tail_lines)
-    # 2026-10-24（D2-01）：判定 = 退出码 0 且 通过数可解析 且 通过数 == 期望数。
+    # 2026-10-24：判定 = 退出码 0 且 通过数可解析 且 通过数 == 期望数。
     # 此前"期望不符"只写一句备注、仍算 PASS → 断言被条件分支静默跳过时门禁照样绿。
     if rec["ok"] and expect:
         if rec["passed"] is None:
@@ -337,7 +337,7 @@ def run_suite(name, rel_path, kind, expect, root, need_reset=True):
             rec["ok"] = False
             rec["note"] = (rec["note"] + "；" if rec["note"] else "") + \
                 f"通过数 {rec['passed']} ≠ 期望 {expect}（有断言被跳过或脚本被改动）"
-    # 2026-10-24（D2-17）：api_test 的墙钟性能样本单列（功能断言 / 性能样本 分离显示）
+    # 2026-10-24：api_test 的墙钟性能样本单列（功能断言 / 性能样本 分离显示）
     m_split = re.search(r"其中：功能断言\s*(\d+)\s*项\s*/\s*性能样本\s*(\d+)\s*项", out)
     if m_split:
         rec["note"] = (rec["note"] + "；" if rec["note"] else "") + \
@@ -511,12 +511,12 @@ def main():
             f.write(f"# LibMS 审查报告（{stamp}）\n\n")
             f.write(f"- 套件结果：**{n_ok}/{n_all} 通过**；断言合计 **{total_pass} 项**\n")
             f.write(f"- 浏览器套件：{'已包含' if args.browser else '未包含（--browser）'}\n")
-            # 2026-10-24（D2-14）：报告头自证主口径跑的是哪一版代码（仓库无 .git，只能靠指纹）
+            # 2026-10-24：报告头自证主口径跑的是哪一版代码（仓库无 .git，只能靠指纹）
             jar_sha, seed_sha = code_fingerprint(root)
             fe_sha, node_ver = frontend_fingerprint(root)
             f.write(f"- 代码指纹：`backend/target/libms-backend-1.0.0.jar` sha256={jar_sha}；"
                     f"`docs/04_数据库设计.sql` sha256={seed_sha}；JDK {jdk_version()}\n")
-            # 2026-10-24（R3-P1-06）：74 项浏览器断言的被测对象是前端，只记 jar/docs 会让旧报告冒充本版前端证据
+            # 2026-10-24：74 项浏览器断言的被测对象是前端，只记 jar/docs 会让旧报告冒充本版前端证据
             f.write(f"- 前端指纹：`frontend/src`+`package-lock.json`+`vite.config.js` 树 sha256={fe_sha}；Node {node_ver}\n")
             if special_records:
                 sp_names = " + ".join(r["name"] for r in special_records)

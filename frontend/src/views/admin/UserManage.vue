@@ -63,7 +63,7 @@
                   :type="row.borrowedCount > 0 ? 'warning' : 'info'"
                   effect="plain"
                   size="small"
-                  >{{ row.borrowedCount }}/{{ row.borrowLimit ?? 5 }}</el-tag
+                  >{{ row.borrowedCount }}/{{ row.borrowLimit ?? ruleConfig.maxBorrow }}</el-tag
                 >
               </template>
             </el-table-column>
@@ -232,7 +232,7 @@
               :step="1"
               data-testid="user-borrow-limit"
             />
-            <span class="form-hint">册；默认 5，0 表示不可借</span>
+            <span class="form-hint">册；默认 {{ ruleConfig.maxBorrow }}，0 表示不可借</span>
           </el-form-item>
           <el-form-item label="最大欠费">
             <el-input-number
@@ -271,10 +271,13 @@ import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import AppPager from '@/components/AppPager.vue'
 import { listUsers, addUser, updateUser, toggleUserStatus, resetPassword } from '@/api/user'
+import { useRuleConfig } from '@/composables/useRuleConfig'
 import { msg } from '@/utils/message'
 import { genderText, userStatusText, roleText } from '@/utils/dict'
 
 const tab = ref('reader')
+/** 业务规则配置：新建读者默认可借上限与列表兜底跟随 /rule/config 的 maxBorrow */
+const ruleConfig = useRuleConfig()
 const loading = ref(false)
 const saving = ref(false)
 const list = ref([])
@@ -359,7 +362,7 @@ function openDialog(row, mode) {
       status: 1,
       borrowedCount: 0,
       email: '',
-      borrowLimit: 5,
+      borrowLimit: ruleConfig.value.maxBorrow,
       maxUnpaid: 0,
       validUntil: null,
       emailNotify: 1

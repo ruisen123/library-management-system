@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""LibMS 扩展功能回归（批次 A）：读者自助注册 + 续借欠费联动
+"""LibMS 扩展功能回归：读者自助注册 + 续借欠费联动
 
 覆盖：
   [1] 自助注册：注册即登录、角色固定 READER、证号系统分配、密码 BCrypt、审计留痕
@@ -168,7 +168,7 @@ def stop_backend(proc):
 def main():
     global BASE, API_PORT
     print("=" * 72)
-    print("LibMS 扩展功能回归（批次 A：自助注册 / 续借欠费联动）—— 自包含临时后端")
+    print("LibMS 扩展功能回归（自助注册 / 续借欠费联动）—— 自包含临时后端")
     print("=" * 72)
     if not os.path.isfile(JAR):
         print("  [FAIL] 未找到 backend jar，请先 mvn -B -DskipTests package")
@@ -378,7 +378,7 @@ def main():
         check("5.1 临时注册账号已删除（逻辑删除后不再可见）", left == "0", f"left={left}")
 
         print("\n" + "=" * 72)
-        print(f"批次 A 扩展测试完成：通过 {PASS} 项，失败 {FAIL} 项")
+        print(f"扩展测试完成：通过 {PASS} 项，失败 {FAIL} 项")
         print("=" * 72)
         return 0 if FAIL == 0 else 1
     finally:

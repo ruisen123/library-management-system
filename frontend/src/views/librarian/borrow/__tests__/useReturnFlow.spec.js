@@ -14,6 +14,7 @@ vi.mock('@/api/borrow', () => ({
   searchReaders: vi.fn()
 }))
 
+import { ElMessageBox } from 'element-plus'
 import { listBorrowRecords, searchReaders } from '@/api/borrow'
 import { useReturnFlow } from '../useReturnFlow'
 
@@ -33,7 +34,7 @@ function deferred() {
 
 let mountedApps = []
 
-function mountFlow() {
+function mountFlow({ ruleConfig } = {}) {
   let flow
   const app = createApp({
     setup() {
@@ -42,7 +43,8 @@ function mountFlow() {
         submitting: ref(false),
         loading: ref(false),
         loadReaderCard: vi.fn(),
-        loadToday: vi.fn()
+        loadToday: vi.fn(),
+        ruleConfig
       })
       return () => h('div')
     }
@@ -105,5 +107,29 @@ describe('useReturnFlow 输入防抖与手动查询竞态', () => {
     await flush()
     expect(flow.returnReaderList.value).toEqual([latest])
     expect(flow.returnReader.value).toEqual(latest)
+  })
+
+  it('续借确认文案：ruleConfig 的 renewDays=14 时显示「延长 14 天」', async () => {
+    ElMessageBox.confirm.mockRejectedValueOnce(new Error('cancel'))
+    const { flow } = mountFlow({ ruleConfig: ref({ renewDays: 14 }) })
+    await flow.doRenew({ id: 1, bookTitle: '算法导论' })
+    expect(ElMessageBox.confirm).toHaveBeenCalledTimes(1)
+    const message = ElMessageBox.confirm.mock.calls[0][0]
+    expect(message).toContain('延长 14 天')
+    expect(message).not.toContain('30')
+  })
+
+  it('续借确认文案：未传 ruleConfig 或 renewDays 缺失时回落 30 天', async () => {
+    ElMessageBox.confirm.mockRejectedValueOnce(new Error('cancel'))
+    const { flow } = mountFlow()
+    await flow.doRenew({ id: 1, bookTitle: '算法导论' })
+    expect(ElMessageBox.confirm.mock.calls[0][0]).toBe(
+      '每册图书仅可续借一次，续借后借期延长 30 天，确定续借吗？'
+    )
+
+    ElMessageBox.confirm.mockRejectedValueOnce(new Error('cancel'))
+    const { flow: fallbackFlow } = mountFlow({ ruleConfig: ref({ renewDays: null }) })
+    await fallbackFlow.doRenew({ id: 1, bookTitle: '算法导论' })
+    expect(ElMessageBox.confirm.mock.calls[1][0]).toContain('延长 30 天')
   })
 })

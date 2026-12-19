@@ -33,7 +33,6 @@ DB_PORT = os.environ.get("LIBMS_DB_PORT", "").strip()  # 留空=默认 3306；CI
 
 MYSQL_CANDIDATES = ("mysql", r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe")
 NODE_CANDIDATES = (
-    r"C:\Users\<你的用户名>\.workbuddy\binaries\node\versions\22.22.2-3\node.exe",
     r"C:\Program Files\nodejs\node.exe",
     "node",
 )
@@ -44,7 +43,7 @@ PLAYWRIGHT_NM_CANDIDATES = (
 )
 
 # 种子基线（docs/04 导入后的 10 表计数；供套件与运行器校验）
-# 2026-10-24（D2-15）：补 notification:0——此前缺第 10 张表，10 表口径守不住
+# 2026-10-24：补 notification:0——此前缺第 10 张表，10 表口径守不住
 BASELINE = {"sys_user": 6, "category": 4, "publisher": 4, "book": 6,
             "borrow_record": 8, "fine_record": 3, "notice": 3, "operation_log": 3,
             "reservation": 0, "notification": 0}

@@ -134,9 +134,9 @@ body {
   padding-bottom: 96px;
 }
 
-/* 卡片唯一定义（docs/13 §3.2 CD-1~CD-3 · 2026-12-08 批次 A 收敛）
+/* 卡片唯一定义（docs/06_UI风格设计文档.md §4.5 · 2026-12-08 收敛）
    —— 全站只有这一处写卡片的「背景 / 边框 / 圆角 / 阴影 / 内边距 / 过渡」。
-      所有卡片元素在模板里都挂这个类（16 个 .vue 共 24 处）：
+      所有卡片元素在模板里都挂这个类（24 个 .vue 共 26 处，2026-12-19 重数）：
       .page-card（页面区块）/ .stat-card（Dashaboard 统计卡）/
       .panel（借还页步骤块与读者卡）/ .confirm-bar（借还确认条）。
       .page-card / .stat-card / .panel 降级为历史类名，只保留布局，不再承载卡片视觉。
@@ -184,7 +184,7 @@ body {
 /* 4. 统计总览卡片 */
 .stat-row { display: flex; gap: var(--libms-space-xl); margin-bottom: var(--libms-space-lg); }
 /* .stat-card 只留布局：视觉五项已并入上方 .libms-card 分组（原来这里还带 1px 描边，
-   与全站「无描边 + 阴影分层」不是一套，批次 A 已去除） */
+   与全站「无描边 + 阴影分层」不是一套，已去除） */
 .stat-card {
   flex: 1;
   display: flex;
@@ -221,7 +221,7 @@ body {
 /* 8. Element Plus 基础组件受控覆盖（P1 新增；只动视觉，不动交互与结构）
    —— 表头明确（浅灰底 + 600 字重 + 一级文字色）、正文 14px 二级色、
       行高通过单元格上下 14px 内边距落在 48~56px 区间（docs/06 §五）；
-      固定列大白块改为轻阴影分界，消除"白断层"遮挡感（G-06 基础层）。
+      固定列大白块改为轻阴影分界，消除"白断层"遮挡感。
    —— 为何加 body 前缀：Element Plus 组件样式由 unplugin 按需注入，顺序晚于本文件，
       同特异性选择器会被压回（与第 10 节弹窗让位同一教训，2026-11-18 实测
       td 行高 40→40、弹窗圆角 4→4 未生效后修正）；变量也必须挂在 body .el-table
@@ -492,7 +492,7 @@ body .el-overlay-message-box {
   font-weight: 400;
   color: var(--libms-text-primary);
 }
-/* 2026-12-08 外部审查 P3-01：原 .cell-tag 类已删除——全站 views 下 0 处使用（grep 实证），
+/* 2026-12-08：原 .cell-tag 类已删除——全站 views 下 0 处使用（grep 实证），
    且其注释「全站居中」与 v3 规范 §3.1「标签列左对齐」直接矛盾，留着会误导维护者。
    表格里的标签对齐由本文件末尾的 el-tag 负边距补偿规则承担，不依赖该类。 */
 /* 操作列：左对齐（与表头同向） */
@@ -589,7 +589,7 @@ body .el-table td.cell-body .cell {
 }
 
 
-/* 14. 表格内联控件对齐（2026-12-08 批次 A 收敛 · 依据 docs/13 §1.1 A-01 / A-02）
+/* 14. 表格内联控件对齐（2026-12-08 收敛 · 依据 docs/06_UI风格设计文档.md §3.2 / §3.5 表格对齐规范）
    —— 本节是表格「单元格内控件与文字如何对齐」的唯一定义处。原来这些补偿分散在
       文件末尾三段互不相干的小规则里（数字列 tag 负边距 8px / 操作列按钮负边距 3px /
       tag 横向位移 1px），改一处要翻三遍，且基线偏移根本没有规则。
@@ -597,7 +597,7 @@ body .el-table td.cell-body .cell {
       · el-tag 自带左内边距 7px + 边框 1px → margin-left:-8px；
       · el-button 自带左内边距 3px → margin-left:-3px；
       · tag 还有 1px 字距误差 → translateX(-1px)。
-   —— 纵向（A-01）：判据是**文字垂直中心线**，不是 bottom。
+   —— 纵向：判据是**文字垂直中心线**，不是 bottom。
       实测 /book-manage 首行（2026-12-08）：
         · 14px 正文   top=299.16 bottom=318.16 中心=308.66
         · 13px 副信息 top=300.16 bottom=317.16 中心=308.66  ← 中心完全一致
@@ -613,7 +613,7 @@ body .el-table td.cell-body .cell {
       · vertical-align:text-bottom 把 tag 文字顶到比正文高 1px，反向错位；
       · 只调 line-height 无效：所有 .cell 的 line-height 本来就是统一 23px，
         偏差来自 inline-flex 控件的盒高撑开行盒后基线仍对齐，与行高无关。
-   —— 表头口径（A-02）：EP 的 class-name **同时落在 th 与 td 上**，.cell-secondary 本意
+   —— 表头口径：EP 的 class-name **同时落在 th 与 td 上**，.cell-secondary 本意
       只降单元格字号（13px），却把 9 个列的表头一起降成 13px 并染成次级灰
       （实测 th 13px + rgb(107,114,128)，其余表头 14px + rgb(48,49,51)）。
       表头统一 14px/600 + 一级文字色；只有 td 允许 13px（设计选择，不动）。
@@ -636,7 +636,7 @@ body .el-table td .cell > .el-button:first-child {
         · 24px 标签（默认/plain）在 top:-1.6px 下偏移 -0.98px（偏高近 1px）
       24px 档的标定：top=-1.6→-0.98 / -2.4→-1.78 / -2.6→-1.98 / -2.8→-2.19
       （即 top=x 时偏移=x+0.62），故取 -0.62px。
-   —— 规范（docs/13 §3.4 SZ-3）：新增其它高度的标签必须重新标定本节数值，
+   —— 规范（docs/06_UI风格设计文档.md §3.5.1）：新增其它高度的标签必须重新标定本节数值，
       否则又会变成「有的行齐、有的行不齐」。 */
 body .el-table td .cell .el-tag,
 body .el-table td .cell .el-button {

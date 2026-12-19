@@ -34,7 +34,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/swagger-ui/**",       // Swagger 页面
                         "/error",               // 错误页
                         // /upload/** 为封面图片公开访问路径（<img> 无法带 token）；仅允许图片类型、≤2MB、UUID 随机命名，
-                        // normalize()+startsWith 防目录逃逸（BookController.java:113-140）；上传入口仍受 ADMIN/LIBRARIAN 角色保护
+                        // normalize()+startsWith 防目录逃逸（BookController.uploadCover :117-150，校验在 :137-142）；上传入口仍受 ADMIN/LIBRARIAN 角色保护
                         "/upload/**"            // 上传文件访问
                 );
     }

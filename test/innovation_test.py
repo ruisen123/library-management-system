@@ -81,7 +81,7 @@ print("\n[②-2] 逻辑删除后同名可复用（生成列为 NULL，不占唯�
 rdel = req("DELETE", "/users/%s" % id1, token=tok)
 check("逻辑删除成功", rdel.get("code") == 200, rdel.get("msg"))
 uk_del = C.db_one("SELECT uk_username FROM sys_user WHERE id=%s;" % id1)
-# 2026-10-24（D2-10）：不再接受 None/""——db_one 在 mysql 不可用或 SQL 失败时返回 None，
+# 2026-10-24：不再接受 None/""——db_one 在 mysql 不可用或 SQL 失败时返回 None，
 # 原写法把"查询失败"也算成"生成列为 NULL"（真空通过）；"" 在 mysql -N 下也不是 NULL 的表现形式
 check("已删除行 uk_username 变为 NULL", uk_del == "NULL", "实际=%r" % uk_del)
 r3 = mk_user(tok, "gen_test_u", "abc12345", "GEN003", phone="13800000011")
@@ -108,7 +108,7 @@ check("同 ISBN 重复创建被拒", b2.get("code") != 200, "code=%s" % b2.get("
 bd = req("DELETE", "/books/%s" % bid, token=ltok)
 check("逻辑删除图书成功", bd.get("code") == 200, bd.get("msg"))
 uk_isbn = C.db_one("SELECT uk_isbn FROM book WHERE id=%s;" % bid)
-# 2026-10-24（D2-10）：同上，查询失败（None）不再算通过
+# 2026-10-24：同上，查询失败（None）不再算通过
 check("已删除图书 uk_isbn 变为 NULL", uk_isbn == "NULL", "实际=%r" % uk_isbn)
 b3 = req("POST", "/books", token=ltok, body=book)
 check("删除后可用同 ISBN 重建", b3.get("code") == 200, b3.get("msg"))

@@ -99,7 +99,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { MAX_BORROW, overdueDays, remainDays, todayStr } from './borrowUtils'
+import { MAX_BORROW, overdueDays, readerBorrowLimit, remainDays, todayStr } from './borrowUtils'
 
 const props = defineProps({
   reader: { type: Object, default: null },
@@ -107,12 +107,13 @@ const props = defineProps({
   unpaidCount: { type: Number, default: 0 },
   unpaidAmount: { type: Number, default: 0 },
   overdueCount: { type: Number, default: 0 },
-  loading: { type: Boolean, default: false }
+  loading: { type: Boolean, default: false },
+  maxBorrow: { type: Number, default: MAX_BORROW }
 })
 const emit = defineEmits(['clear'])
 
-/** 读者级可借上限（后端按读者返回；缺省回落到全局默认 5） */
-const readerLimit = computed(() => props.reader?.borrowLimit ?? MAX_BORROW)
+/** 读者级可借上限（后端按读者返回；读者未单独设置时用 /rule/config 的 maxBorrow，缺省来自 libms.rules.max-borrow；接口失败才回落到 MAX_BORROW） */
+const readerLimit = computed(() => readerBorrowLimit(props.reader, props.maxBorrow))
 /** 借阅证是否已过期（valid_until 为空表示长期有效；必须用本地日期，避免 toISOString 的 UTC 偏移） */
 const readerCardExpired = computed(() => {
   const until = props.reader?.validUntil
@@ -138,10 +139,9 @@ const readerMaxUnpaid = computed(() => Number(props.reader?.maxUnpaid ?? 0))
   align-items: center;
   gap: 6px;
 }
-/* 空态容器：CD-4 允许 dashed 边框表示「这里还没有内容」，但圆角与内边距
-   必须与卡片同一套（原 8px 圆角 + padding 0，看上去像个贴边的破框）。
-   —— 故意不加 hover：它是不可点的占位，浮起来会误导「这个空框能点」，
-      登记为 CD-4 例外（docs/13 §3.2）。 */
+/* 空态容器：docs/06_UI风格设计文档.md §4.5 允许 dashed 边框表示「这里还没有内容」，
+   但圆角与内边距必须与卡片同一套（原 8px 圆角 + padding 0，看上去像个贴边的破框）。
+   —— 故意不加 hover：它是不可点的占位，浮起来会误导「这个空框能点」，属有意例外。 */
 .reader-empty {
   flex: 1;
   display: flex;

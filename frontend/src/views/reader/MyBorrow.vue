@@ -278,6 +278,7 @@ import { listMyBorrows, renewBook } from '@/api/borrow'
 import { listFines } from '@/api/fine'
 import { listMyReservations, cancelReservation } from '@/api/reservation'
 import { useUserStore } from '@/stores/user'
+import { useRuleConfig, renewConfirmMessage } from '@/composables/useRuleConfig'
 import { msg } from '@/utils/message'
 import {
   borrowStatusText,
@@ -289,6 +290,8 @@ import {
 } from '@/utils/dict'
 
 const userStore = useUserStore()
+/** 业务规则配置（续借天数等）：初始化取一次，失败静默回落默认值 */
+const ruleConfig = useRuleConfig()
 
 const route = useRoute()
 const router = useRouter()
@@ -488,7 +491,7 @@ async function doRenew(row) {
   if (submitting.value) return
   try {
     await ElMessageBox.confirm(
-      '每册图书仅可续借一次，续借后借期延长 30 天，确定续借吗？',
+      renewConfirmMessage(ruleConfig.value.renewDays),
       '续借确认',
       { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' }
     )

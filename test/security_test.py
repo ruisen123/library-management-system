@@ -160,7 +160,7 @@ print("\n[5] 越权（IDOR）与审计账实")
 _c, b = req("GET", "/my-borrows?page=1&size=100&userId=4", RT)
 recs = (b.get("data") or {}).get("records") or []
 uids = {r.get("userId") for r in recs}
-# 2026-10-24（D2-10）：补"非空"——空集 ⊆ {3} 恒真，查询失败/无数据也会算通过
+# 2026-10-24：补"非空"——空集 ⊆ {3} 恒真，查询失败/无数据也会算通过
 check("5.1 读者带他人 userId 查询我的借阅 → 参数被忽略（非空且仅本人）",
       b.get("code") == 200 and len(recs) >= 1 and uids == {3}, f"recs={len(recs)} uids={uids}")
 
@@ -168,7 +168,7 @@ other_rec = db_one("SELECT id FROM borrow_record WHERE user_id=4 AND status=1 LI
 if other_rec is None:
     print("  [SKIP] mysql 不可用，跳过 5.2")
 else:
-    # 2026-10-24（D2-11）归因修正：/return 与 /fines/compensate 的 @RequireRole 不含 READER，
+    # 2026-10-24 归因修正：/return 与 /fines/compensate 的 @RequireRole 不含 READER，
     # 原来的"读者还书/赔偿他人记录 → 403"是**角色拦截**，删掉服务层归属校验照样绿——
     # 不能当归属断言。这里拆成：① 真归属断言（READER 本身有续借权，403 只能来自归属校验）；
     # ② 显式标注为角色边界；真"有权角色 + 他人资源"的正向归属断言见 5.6。
@@ -210,7 +210,7 @@ else:
 # 清理 [5] 段数据
 rid = db_one(f"SELECT id FROM borrow_record WHERE user_id={tuid} AND status=1 LIMIT 1;") if tuid else None
 if rid is not None and tbid is not None:
-    # 2026-10-24（D2-11）：真·"有权角色 + 他人资源"归属断言——LIBRARIAN 替临时读者（他人）
+    # 2026-10-24：真·"有权角色 + 他人资源"归属断言——LIBRARIAN 替临时读者（他人）
     # 还书必须成功，且作用对象就是那条记录本身（status 1→2 已还 + 库存回补），
     # 而不是"读者被角色拦下 403"这种证不了归属校验的假断言
     stock_b4 = db_one(f"SELECT stock FROM book WHERE id={int(tbid)};")

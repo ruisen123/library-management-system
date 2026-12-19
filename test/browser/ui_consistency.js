@@ -1,9 +1,9 @@
 // test/browser/ui_consistency.js
 // ---------------------------------------------------------------------------
-// UI 一致性常驻检查（2026-12-08 批次 C 固化）
+// UI 一致性常驻检查（2026-12-08 固化）
 //
 // 来历：作者连续两轮指出「同一行的文字没对齐」「卡片的动效不统一」，随后要求
-//      「先定规范再统一遵守」。规范写在 docs/06（设计）与 docs/13（必须一致的部分），
+//      「先定规范再统一遵守」。规范写在 docs/06（UI 风格设计文档），
 //      本脚本是那份规范的可执行版本——规范里每一条，这里都有对应断言。
 //
 // 覆盖 5 类、17 个页面：
@@ -91,11 +91,11 @@ const waitPageSettled = async (page, timeout = 15000) => {
       }
       return best;
     };
-    // 上下文判定（2026-12-08 批次 C 修正）：
+    // 上下文判定（2026-12-08 修正）：
     //   · 不能用 .libms-card 当「卡片内」判据 —— 它同时覆盖「页面区块卡片」（内含工具栏，
     //     按钮本来就该是 32px）、「借还页面板」（大搜索框 40px）、「统计卡」，语义太宽。
     //     规范里说的「卡片内 24px」特指**书卡** .book-card。
-    //   · 顶栏/侧栏是 Layout 框架层，按 docs/13 SZ-4 不纳入判定，单列 chrome。
+    //   · 顶栏/侧栏是 Layout 框架层，不纳入页面一致性判定，单列 chrome。
     const ctxOf = (el) => {
       if (el.closest('.el-table')) return 'table';
       if (el.closest('.el-pagination')) return 'pager';
@@ -287,7 +287,7 @@ const waitPageSettled = async (page, timeout = 15000) => {
   ok(agg.cards.length > 0, 'C 采到卡片', agg.cards.length + ' 个');
   // 2026-12-08 加固：原来只判「唯一」，注入 border-radius:4px 后仍然 PASS（4px 也唯一）。
   //   「唯一」只证明一致，不证明正确 —— 规范值必须同时钉死。
-  //   规范来源 docs/13 §3 卡片圆角 12px / 内边距 20px（四边等宽）。
+  //   规范来源 docs/06 §4.5 卡片圆角 12px / 内边距 20px（四边等宽）。
   const CARD_RADIUS = '12px';
   const CARD_PADDING = '20px 20px';
   ok(uniq('radius').length === 1 && uniq('radius')[0] === CARD_RADIUS,
@@ -301,7 +301,7 @@ const waitPageSettled = async (page, timeout = 15000) => {
   ok(!agg.cards.some(c => c.radius === 'HOVER-BROKEN'), 'C 卡片 hover 均有阴影变化');
 
   // D 尺寸（按上下文分档）
-  // 结构上下文 → 允许的高度集合（docs/13 §3.4 SZ-1~SZ-4）
+  // 结构上下文 → 允许的高度集合（规范见 docs/06 §3 表格规范、§4 组件规范）
   const allow = {
     'input@page': [32, 40], 'input@dialog': [32], 'input@bookcard': [], 'input@form': [32],
     'select@page': [32, 40], 'select@pager': [32], 'select@dialog': [32], 'select@form': [32],
@@ -324,7 +324,7 @@ const waitPageSettled = async (page, timeout = 15000) => {
 
   // E 行高
   // 2026-12-08 加固：原来只判「一页内行高唯一」，注入 padding 把行高变成 62px 仍 PASS。
-  //   「唯一」不等于「合规」—— 规范区间 48~56（docs/13，对应单元格上下 12px 内边距）。
+  //   「唯一」不等于「合规」—— 规范区间 48~56（对应单元格上下 12px 内边距；见 docs/06 §3.4）。
   //   两条都要：唯一（同页一致）+ 区间（值正确）。
   // 只约束「最小行高」：多行单元格（姓名+证号、借还页双行）天然更高，属合理。
   //   单行行才是最小行高 → 它落在 48~56 就说明内边距正确；

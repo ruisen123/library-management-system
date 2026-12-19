@@ -64,6 +64,7 @@
             :unpaid-amount="readerUnpaidAmount"
             :overdue-count="readerOverdueCount"
             :loading="readerCardLoading"
+            :max-borrow="ruleConfig.maxBorrow"
             @clear="clearReader"
           />
         </div>
@@ -72,6 +73,7 @@
           :selected-reader="selectedReader"
           :selected-book="selectedBook"
           :submitting="submitting"
+          :borrow-days="ruleConfig.borrowDays"
           @confirm="doBorrow"
         />
       </el-tab-pane>
@@ -120,9 +122,12 @@ import { useReaderCard } from './borrow/useReaderCard'
 import { useBorrowFlow } from './borrow/useBorrowFlow'
 import { useReturnFlow } from './borrow/useReturnFlow'
 import { useCompensate } from './borrow/useCompensate'
+import { useRuleConfig } from '@/composables/useRuleConfig'
 
 const tab = ref('borrow')
 const loading = ref(false)
+/** 业务规则配置（借期 / 续借天数 / 默认可借上限）：初始化取一次，失败静默回落默认值 */
+const ruleConfig = useRuleConfig()
 /** 提交防重：借/还/续借/赔偿提交期间置位，防止快速连点产生重复请求 */
 const submitting = ref(false)
 /** 跨区块共享的当前读者（借书页签、右栏读者卡与还书/赔偿后的刷新共用） */
@@ -195,7 +200,7 @@ const {
   loadReturnList,
   doReturn,
   doRenew
-} = useReturnFlow({ selectedReader, submitting, loading, loadReaderCard, loadToday })
+} = useReturnFlow({ selectedReader, submitting, loading, loadReaderCard, loadToday, ruleConfig })
 
 const { openCompensate, saveCompensate } = useCompensate({
   selectedReader,
@@ -210,7 +215,7 @@ onMounted(loadToday)
 </script>
 
 <!-- 2026-10-22 借还页布局改造：卡片分组 / 左 65% 操作 + 右 35% 读者卡 / 实底确认条
-     2026-11-18 P3（G-08）：原第一段 style 块与本段重复的 11 个选择器已删除，本段为唯一样式来源；
+     2026-11-18 重构：原第一段 style 块与本段重复的 11 个选择器已删除，本段为唯一样式来源；
      第一段独有的 14 条规则原样并入本段末尾，属性值零改动 -->
 <style scoped>
 .borrow-page {
@@ -252,7 +257,7 @@ onMounted(loadToday)
 }
 
 /* .panel：借还页的卡片容器。视觉（背景 / 圆角 / 阴影 / 内边距 / 过渡 / hover）
-   全部由全局 .libms-card 承担 —— docs/13 CD-1 要求全站只有一处卡片定义，
+   全部由全局 .libms-card 承担 —— docs/06_UI风格设计文档.md §4.5 要求全站只有一处卡片定义，
    模板里已给 6 个 .panel 元素挂上 libms-card。
    —— 原来这里自建了一套卡片样式且没有 transition / :hover，正是作者说的
       「借还界面鼠标移上去没有浮动+阴影」的根源；
@@ -289,7 +294,7 @@ onMounted(loadToday)
 }
 
 /* 只保留间距：原来是 transition: none，会覆盖 .panel 的 box-shadow 过渡，
-   是借还页「鼠标移上去毫无反应」的直接原因（2026-12-08 删除，docs/13 B-01） */
+   是借还页「鼠标移上去毫无反应」的直接原因（2026-12-08 删除） */
 .step-block {
   margin-bottom: var(--libms-page-gap);
 }
@@ -311,7 +316,7 @@ onMounted(loadToday)
   }
 }
 
-/* ===== 2026-11-18 P3 合并（G-08）：以下为原第一段 style 块中第二段未覆盖的规则，属性值零改动 ===== */
+/* ===== 2026-11-18 合并：以下为原第一段 style 块中第二段未覆盖的规则，属性值零改动 ===== */
 
 .today-item {
   display: flex;

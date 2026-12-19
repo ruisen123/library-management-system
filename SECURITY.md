@@ -33,7 +33,7 @@
 1. 改掉所有演示口令；使用强随机 `JWT_SECRET`（≥32 字节）与数据库强口令；`.env` 不外泄。
 2. 只暴露必要的端口；使用 HTTPS；限制管理入口的访问来源。
 3. 定期备份数据库与上传目录并**演练恢复**（见 docs/14、docs/19）。
-4. 关注依赖安全公告：前端锁定依赖在 2026-12-19 复测 `npm audit` 为 0 漏洞；后端已升级至 Spring Boot 3.5.16（Spring Framework 6.2.19、Tomcat 10.1.63、Jackson 2.21.10、Logback 1.5.34、Apache POI 5.4.0、EasyExcel 4.0.3、Knife4j 5.0.0 等），2026-12-19 复测 OSV 公开公告由 95 条降至 3 条；剩余 3 条为 Spring Framework 6.2.19 的问题（Maven Central 的 6.2.x 线无修复版本，开源修复仅见于 Spring Framework 7.0.9 / Spring Boot 4.x）；本项目为纯 REST JSON 应用，不使用 XsltView、SSE 视图片段或启用 HTML 转义的 Errors 错误渲染（参数校验错误仅以 JSON 返回），当前代码路径不适用）。仓库已开启 GitHub Dependabot alerts 与 security updates（请以仓库 Security 页面告警为准）；公开部署请限制暴露面，并自行评估是否升级依赖。你自行升级/引入依赖后请自行复查。
+4. 关注依赖安全公告：前端锁定依赖在 2026-12-19 复测 `npm audit` 为 0 漏洞；后端已升级至 Spring Boot 3.5.16（Spring Framework 6.2.19、Tomcat 10.1.63、Jackson 2.21.10、Logback 1.5.34、Apache POI 5.4.0、EasyExcel 4.0.3、Knife4j 5.0.0 等），2026-12-19 复测 OSV 公开公告由 95 条降至 3 条；剩余 3 条为 Spring Framework 6.2.19 的问题（Maven Central 的 6.2.x 线无修复版本，开源修复仅见于 Spring Framework 7.0.9 / Spring Boot 4.x）；本项目为纯 REST JSON 应用，不使用 XsltView、SSE 视图片段或启用 HTML 转义的 Errors 错误渲染（参数校验错误仅以 JSON 返回），当前代码路径不适用。仓库已开启 GitHub Dependabot alerts 与 security updates（请以仓库 Security 页面告警为准）；公开部署请限制暴露面，并自行评估是否升级依赖。你自行升级/引入依赖后请自行复查。
 5. 注意个人信息保护：系统保存读者姓名、手机号、邮箱、借阅记录等，部署方是个人信息处理者，应遵守适用的隐私与数据保护要求：告知并取得同意、最小化收集、限定可见范围、设定保存期限、安全保存备份，并提供查阅/更正/删除渠道。
 6. 合规义务：在中国境内通过公网提供本系统，部署方需自行评估并完成 ICP 备案、网络安全等级保护等法定义务；面向境外用户时还需评估当地隐私与数据保护法规（如 GDPR 等）。
 7. 第三方许可：分发本仓库、构建产物或容器镜像时，请一并附带 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `third-party-licenses/`；若再分发 MySQL/Temurin 等 GPLv2 镜像或镜像 tar，相关 GPL 源码提供义务由分发者自行承担（详见 THIRD_PARTY_NOTICES §4）。

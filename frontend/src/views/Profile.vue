@@ -23,7 +23,7 @@
         </el-form-item>
         <el-form-item v-if="user.role === 'READER'" label="借阅额度">
           <span class="profile-quota"
-            >{{ user.borrowedCount || 0 }}/{{ user.borrowLimit ?? 5 }} 册</span
+            >{{ user.borrowedCount || 0 }}/{{ user.borrowLimit ?? ruleConfig.maxBorrow }} 册</span
           >
           <span v-if="user.validUntil" class="profile-hint">
             有效期至 {{ user.validUntil }}
@@ -110,12 +110,15 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import { useRouter } from 'vue-router'
 import { getProfile, updateProfile, updatePassword } from '@/api/profile'
+import { useRuleConfig } from '@/composables/useRuleConfig'
 import { useUserStore } from '@/stores/user'
 import { msg } from '@/utils/message'
 import { roleText } from '@/utils/dict'
 
 const userStore = useUserStore()
 const router = useRouter()
+/** 业务规则配置：读者额度兜底跟随 /rule/config 的 maxBorrow */
+const ruleConfig = useRuleConfig()
 const loading = ref(false)
 const saving = ref(false)
 const savingPwd = ref(false)

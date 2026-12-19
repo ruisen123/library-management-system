@@ -91,7 +91,7 @@ jwt:
 app:
   trust-forwarded-header: ${APP_TRUST_FORWARDED_HEADER:${TRUST_FORWARDED_HEADER:false}}
   # 接口文档面（/doc.html、/v3/api-docs）：默认关闭，仅开发调试时显式设 true 开启。
-  # knife4j/springdoc 自身的开关无法关闭静态资源面（见文件末尾实测说明），故由 ApiDocsAccessFilter 兜底。
+  # knife4j/springdoc 自带开关无法关闭静态资源面，由 ApiDocsAccessFilter 在应用层兜底返回 404；生产环境 Nginx 层同步拦截（deploy/nginx.conf）。
   api-docs:
     enabled: ${APP_API_DOCS_ENABLED:false}
   # 读者自助注册限流（进程内滑动窗口；单实例部署，与登录防爆破同口径）
@@ -146,16 +146,9 @@ file:
   # 上传目录：相对路径随启动目录漂移，生产部署须注入绝对路径 FILE_UPLOAD_DIR
   upload-dir: ${FILE_UPLOAD_DIR:./upload}
 
-# ---- Knife4j 接口文档配置 ----
-knife4j:
-  # 接口文档增强开关（默认开启）。
-  # 实测结论：本开关（以及 knife4j.production、springdoc.api-docs.enabled、
-  # springdoc.swagger-ui.enabled）都无法关闭文档访问面——/doc.html 由依赖内的 META-INF/resources
-  # 静态资源提供、/v3/api-docs 由 springdoc 提供，四组开关逐一实测均仍返回 200。
-  # 因此生产环境的文档面关闭放在 Nginx 层（见 deploy/nginx.conf 的「生产关闭接口文档」段）。
-  enable: true
-  setting:
-    language: zh_cn
+# ---- 接口文档面说明 ----
+# Knife4j 5.0.0 starter 仅作依赖传递，不再提供 knife4j.* 配置绑定（enable / setting 等配置项已无效）。
+# 文档面开关为上方 app.api-docs.enabled（默认 false，ApiDocsAccessFilter 在应用层返回 404）；生产环境另由 Nginx 层同步拦截（deploy/nginx.conf）。
 
 # ---- 日志 ----
 logging:

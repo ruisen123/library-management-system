@@ -1,13 +1,21 @@
 import { ref, watch, onBeforeUnmount } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { listBorrowRecords, searchReaders, returnBook, renewBook } from '@/api/borrow'
+import { renewConfirmMessage } from '@/composables/useRuleConfig'
 import { msg } from '@/utils/message'
 
 /**
  * 还书页签：读者查询与选中、在借图书列表、归还 / 续借。
  * 跨区块共享的 selectedReader / submitting / loading 由页面注入。
  */
-export function useReturnFlow({ selectedReader, submitting, loading, loadReaderCard, loadToday }) {
+export function useReturnFlow({
+  selectedReader,
+  submitting,
+  loading,
+  loadReaderCard,
+  loadToday,
+  ruleConfig
+}) {
   // —— 还书页签 ——
   const returnReaderKeyword = ref('')
   const returnReaderList = ref([])
@@ -97,7 +105,7 @@ export function useReturnFlow({ selectedReader, submitting, loading, loadReaderC
     if (submitting.value) return
     try {
       await ElMessageBox.confirm(
-        '每册图书仅可续借一次，续借后借期延长 30 天，确定续借吗？',
+        renewConfirmMessage(ruleConfig?.value?.renewDays),
         '续借确认',
         { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' }
       )

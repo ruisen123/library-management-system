@@ -1,4 +1,4 @@
-// 第十七轮 P2（已登录刷新深层路由丢页）修复验证 —— 对照 docs/38 §4.1 与修复后的守卫行为
+// 第十七轮 P2（已登录刷新深层路由丢页）修复验证 —— 校验修复后的路由守卫行为
 // 位置：test/browser/refresh_fix.js（2026-09-12 从 %TEMP% 的 pwcheck 迁入，项目内为唯一维护版本）
 // 依赖：playwright（运行器经 NODE_PATH 指向 pwcheck/node_modules；也可在本目录 npm i playwright）
 // 用法：node refresh_fix.js   （需 5173 前端 + 8080 后端已启动）

@@ -304,7 +304,8 @@ flow("3.25 读者只见已发布公告", code(b) == 200 and len(recs25) >= 1 and
 _, b = api("GET", "/rule/config", A)
 flow("3.26 借阅规则只读展示", code(b) == 200 and b["data"]["maxBorrow"] == 5)
 _, b = api("GET", "/rule/config", R)
-# 2026-10-22 权限调整：/rule/config 只有 GET（规则固化在后端常量 FineConstant），
+# 2026-10-22 权限调整：/rule/config 只有 GET（规则值来自 application.yml 的 libms.rules.*，
+# 由 RuleProperties 绑定、RuleController 只读返回），
 # 对三角色开放只读 —— 馆员要能向读者解释规则、读者要能自己查。
 # 原断言「读者被拒 403」属旧权限模型，已作废；改为校验读者能读到真实规则值。
 flow(

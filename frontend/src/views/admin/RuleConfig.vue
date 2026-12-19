@@ -1,5 +1,5 @@
 <template>
-  <!-- 借阅规则说明：规则参数由后端常量统一定义（FineConstant），此处为接口只读展示 -->
+  <!-- 借阅规则说明：规则参数由后端 libms.rules.* 配置统一定义（RuleProperties），此处为接口只读展示 -->
   <div v-loading="loading" class="libms-page">
     <!-- 2026-12-08：删掉 PageHeader 的 subtitle——它和下方 .rule-lead 说的是同一件事
          （只读 + 读者级以档案为准），同一屏出现两遍。保留 .rule-lead，它多说了
@@ -48,7 +48,7 @@
         </el-table-column>
       </el-table>
       <!-- 2026-12-08 作者裁定：删掉「设计说明」整段。
-           原文是讲给评审听的实现细节（FineConstant / 事务内条件更新 / DATEDIFF / docs/05 4.1 ☆ 级别），
+           原文是讲给评审听的实现细节（规则配置 / 事务内条件更新 / DATEDIFF / docs/05 4.1 ☆ 级别），
            界面上给使用者看这些是纯冗余，也是 demo 感的来源。
            真正需要使用者知道的那句保留在副标题：本页只读、读者级额度以个人档案为准。 -->
     </div>
@@ -60,8 +60,8 @@ import { ref, computed, onMounted } from 'vue'
 import { getRuleConfig } from '@/api/rule'
 import PageHeader from '@/components/layout/PageHeader.vue'
 
-// 规则值来自后端 GET /rule/config（源头 FineConstant）。初始为 null：接口失败时展示"加载失败"，
-// 不展示会随后端调整规则而陈旧的本地默认值（避免与后端 FineConstant 双源漂移）
+// 规则值来自后端 GET /rule/config（源头为 application.yml 的 libms.rules.*，由 RuleProperties 绑定）。
+// 初始为 null：接口失败时展示"加载失败"，不展示会随后端调整规则而陈旧的本地默认值（避免与后端规则配置双源漂移）
 const rule = ref(null)
 const loading = ref(false)
 

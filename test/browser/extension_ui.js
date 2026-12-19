@@ -208,7 +208,7 @@ const menuTid = (path) => '[data-testid="menu-' + path.replace(/^\//, '') + '"]'
   // 2026-10-22 核验补强 4 个盲点：① 覆盖全部 9 个分页页 + 数据总览 + 借还办理（原仅 4 页）；
   // ② 选择器补可点 div（.book-card/.hot-card）与 [role=button]/[role=tab]；③ 分页器必须真的进入视口
   // （否则滚动没生效也会绿，属空断言）；④ 补折叠侧栏态（按钮 x=88）不得压住内容。
-  // 断言条数刻意保持 4 条（U1~U4），因此 19 套件总项数不变。
+  // 断言条数刻意保持 4 条（U1~U4），套件期望数维持 21 项（现行 20 套件 612 项口径的一部分）。
   const fabOverlap = async (path, expectPager) => {
     await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
     // F-3：等路由页面首屏数据请求静默（原固定 1600ms 的接口等待）

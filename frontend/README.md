@@ -10,7 +10,7 @@ npm run dev        # 启动开发服务器 http://localhost:5173
 npm run build      # 生产构建
 npm run lint       # ESLint 校验 + 自动修复
 npm run lint:check # ESLint 只检查（CI 门禁，0 error 通过）
-npm run test:unit  # Vitest 单元测试（dict / download / user store / usePagedList / useCrudPage / useBorrowFlow / useReturnFlow，38 项）
+npm run test:unit  # Vitest 单元测试（dict / download / user store / usePagedList / useCrudPage / useRuleConfig / useBorrowFlow / useReturnFlow / BorrowConfirmBar / ReaderCardAside / ruleWiring，56 项）
 npm run format     # Prettier 格式化
 ```
 
@@ -30,8 +30,8 @@ npm run format     # Prettier 格式化
 ```
 src/
 ├── api/              # 接口封装（auth/user/book/category/publisher/borrow/fine/stats/notice/log/profile/rule/audit/reservation/notification，共 15 个）
-├── components/       # 公共组件（layout/、AppPager 统一分页条等；原列的 Loading.vue 不存在，2026-10-24 R3 核实后删除该名）
-├── composables/      # 公共组合式函数（usePagedList 分页列表 / useCrudPage 标准 CRUD 页）
+├── components/       # 公共组件（layout/、AppPager 统一分页条等；已无 Loading.vue）
+├── composables/      # 公共组合式函数（usePagedList 分页列表 / useCrudPage 标准 CRUD 页 / useRuleConfig 规则配置）
 ├── router/           # 路由与权限守卫（三角色 + addRoute 动态路由，按钮级权限经模板 v-if）
 ├── stores/           # Pinia 状态（user.js）
 ├── styles/           # 全局样式（Element Plus 主色定制）
@@ -70,7 +70,7 @@ src/
 | 借阅 | GET | /readers | `{ keyword }` | 读者列表（借书办理检索，有关键词 20 / 无关键词 100 条上限） |
 | 借阅 | POST | /borrow | `{ userId, bookId }` | 借阅记录 |
 | 借阅 | POST | /return | `{ recordId }` | `{ record, overdueDays, fineAmount }` |
-| 借阅 | POST | /renew | `{ recordId }` | 借阅记录（应还日期 +30 天） |
+| 借阅 | POST | /renew | `{ recordId }` | 借阅记录（应还日期按 libms.rules.renew-days 顺延，默认 30 天） |
 | 罚金 | GET | /fines | `{ page, size, status, userId }` | 分页罚金（读者仅本人） |
 | 罚金 | PUT | /fines/{id}/pay | — | `null` |
 | 罚金 | POST | /fines/compensate | `{ recordId, amount, type, remark }` | `null` |
@@ -80,7 +80,7 @@ src/
 | 日志 | GET | /logs | `{ page, size, keyword }` | 分页日志 |
 | 个人中心 | GET / PUT | /profile | 资料对象 | 当前用户 / `null` |
 | 个人中心 | PUT | /profile/password | `{ oldPassword, newPassword }` | `null` |
-| 规则 | GET | /rule/config | — | 借阅规则常量（只读） |
+| 规则 | GET | /rule/config | — | 借阅规则配置（只读） |
 
 > 完整端点清单（共 **60** 个，含认证 `POST /auth/logout` 退出登录）与角色权限矩阵见 `docs/07_前后端联调说明.md` §2.1 / §2.3；本表为前端调用速查。
 > 说明：写操作（POST / PUT / DELETE）统一返回 `Result<Void>`，即 `data` 为 `null`，前端仅依据 `code`/`msg` 判断结果。

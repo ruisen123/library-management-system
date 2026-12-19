@@ -124,7 +124,7 @@ npm run build
 cd backend
 mvn -B test
 
-# 全量黑盒回归（20 个 Python 套件 + 浏览器套件；需要先起后端与前端，详见 docs/18_开发与测试导览.md）
+# 全量黑盒回归（20 套件 612 项，含 5 个浏览器套件（其中 UI 一致性 37 项）；需要先起后端与前端，详见 docs/18_开发与测试导览.md）
 # 后端以 DB_NAME=library_db_test 启动（绝不触碰演示库 library_db），前端 5173
 LIBMS_TEST_DB=library_db_test PYTHONIOENCODING=utf-8 python test/run_all.py --browser
 ```
