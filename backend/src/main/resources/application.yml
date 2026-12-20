@@ -94,7 +94,7 @@ app:
   # knife4j/springdoc 自带开关无法关闭静态资源面，由 ApiDocsAccessFilter 在应用层兜底返回 404；生产环境 Nginx 层同步拦截（deploy/nginx.conf）。
   api-docs:
     enabled: ${APP_API_DOCS_ENABLED:false}
-  # 读者自助注册限流（进程内滑动窗口；单实例部署，与登录防爆破同口径）
+# 读者自助注册限流（进程内滑动窗口；单实例部署，与登录失败计数保护同口径）
   register:
     max-per-ip: ${APP_REGISTER_MAX_PER_IP:5}          # 单 IP 窗口内最多注册次数
     window-minutes: ${APP_REGISTER_WINDOW_MINUTES:60} # 窗口长度（分钟）

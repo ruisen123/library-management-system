@@ -7,6 +7,7 @@
 | `seed_perf.py` | 压测造数：M/L 数据档批量写入专用库 `library_db_perf`（强制 `_perf` 护栏，不碰 `library_db` / `library_db_test`） |
 | `run_perf.py` | 统一压测 runner：默认只读接口持续并发负载（`light` / `medium` / `soak`），可选 `--writes` 混入两种写子任务——「借书→续借→还书」（权重 12）与「预约→取消」（权重 8），或 `--writes-fines`（与 `--writes` 互斥）混入罚金/赔偿写子任务——「借书→赔偿登记→罚金缴款→补回库存」（权重 20），读:写均为 80:20；输出 `summary.json` + `summary.md`（环境指纹、吞吐、错误率、p50/p95/p99、soak 分段漂移）；首屏测量见独立脚本 `firstscreen.js`（§4） |
 | `firstscreen.js` | 首屏 FCP/LCP 测量（headless Chromium，冷/热缓存分开采样，输出 `summary.json` + `summary.md`；独立脚本，不经 `run_perf.py`） |
+| `firstscreen_loggedin.js` | 登录后常规页首屏补测（管理员数据总览 `/dashboard`、读者找书页 `/book-search`；headless Chromium，冷/热缓存分开采样，额外测“数据就绪”`data_ready_ms`；独立脚本，不经 `run_perf.py`） |
 | `bench_audit_rules.py` | 巡检 14 项检查（10 条规则）在万级数据（1 万图书 / 5 万借阅）下的逐条 SQL 耗时；口径为规则 SQL 逐条耗时之和，不是 `/audit/run` 端到端时延 |
 | `bench_api.py` | 单次接口响应与并发容量采样（登录 / 用户列表 / 统计聚合 / 排行 / 在借记录 / 图书关键词检索等） |
 | `verify_audit_rules.py` | 巡检 14 项检查的双向验证（注入 14 类异常应全部检出、4 类合法边界应不误报），对应「14/14 检出、4/4 未误报」 |
@@ -21,7 +22,7 @@
 | `LIBMS_DB_PWD` | **造数及 §3 基准/验证脚本必填**（`seed_perf.py`、`bench_audit_rules.py`、`bench_api.py`、`verify_audit_rules.py`）：MySQL root 口令，脚本不提供默认值；`stats_consistency.py` 沿用 `test/_common.py` 的默认口令 `123456`（生产/远程请显式设置） |
 | `LIBMS_MYSQL` | 可选：mysql 客户端路径；缺省从 PATH 查找 |
 
-`run_perf.py` 不直连数据库，也没有库名护栏：它只通过 `--base-url` 把负载打到后端所连的库，`--writes` / `--writes-fines` 会真实写库，运行前请确认后端连接的是专用 perf 库（`library_db_perf`）。`firstscreen.js` 不访问数据库。
+`run_perf.py` 不直连数据库，也没有库名护栏：它只通过 `--base-url` 把负载打到后端所连的库，`--writes` / `--writes-fines` 会真实写库，运行前请确认后端连接的是专用 perf 库（`library_db_perf`）。`firstscreen.js` 不访问数据库。`firstscreen_loggedin.js` 会调用后端 `/auth/login`（`admin` 与 `perf_reader_0001`，口令 `123456`）取令牌，再只读 GET 页面；仍须确认后端连接的是专用 perf 库（`library_db_perf`，至少完成 M 档造数）。
 
 ## 1. 压测造数：`seed_perf.py`
 
@@ -168,6 +169,45 @@ node test/perf/firstscreen.js --help
 - 未做网络节流/低端设备模拟。
 - 测量的是「生产构建 + 静态服务」的首屏（不测开发服务器 5173）。
 - 样本数少时中位数只代表本次测量；无环境档位含义。
+
+### 4.1 登录后常规页首屏：`firstscreen_loggedin.js`
+
+2026-12-20 晚结构修订时新增，用于补齐“代表性页面在指定测试环境下的首屏及主要数据加载时间”的代表页证据。测量管理员数据总览 `/dashboard`（`admin`）与读者找书 `/book-search`（`perf_reader_0001`），每个页面冷/热缓存各采样 N 次，输出 `summary.json` + `summary.md`。本次实测结果与口径见 `docs/22` §1.1 与 `docs/24` §4。
+
+**前置**
+
+- 后端已连接专用压测库 `library_db_perf`（M 档造数：约 5,060 册图书、1,938 个用户、约 5 万条借阅；`test/perf/seed_perf.py --profile M` 造数，演示口令 `123456`），监听 `--api-url`（默认 `http://127.0.0.1:8080`）。
+- 前端已 `npm run build`，`frontend/dist` 经静态服务器提供且把 `/api` 与 `/upload` 代理到后端（`--base-url` 默认 `http://127.0.0.1:4173`；不测开发服务器 5173，也不用带 HMR/WS 的 dev 服务）。
+- Playwright 复用项目既有依赖 `test/browser/node_modules/playwright`；脚本只读页面，不写业务数据，但 `/auth/login` 会按后端既有逻辑写 `LOGIN` 操作日志。
+
+```powershell
+node test/perf/firstscreen_loggedin.js --runs 5
+node test/perf/firstscreen_loggedin.js --base-url http://127.0.0.1:4173 --api-url http://127.0.0.1:8080 --runs 5 --out test/artifacts/firstscreen_loggedin_manual
+node test/perf/firstscreen_loggedin.js --help
+```
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--base-url` | `http://127.0.0.1:4173` | 前端静态服务地址（生产构建） |
+| `--api-url` | `http://127.0.0.1:8080` | 后端地址（仅用于 `/auth/login` 取令牌；页面接口走前端 `/api` 代理） |
+| `--runs` | `5` | 每个页面、每种缓存口径的采样次数（正整数） |
+| `--out` | `<项目根>/test/artifacts/firstscreen_loggedin_<YYYYMMDD_HHMMSS>/` | 输出目录（自动创建） |
+| `--password` | `123456` | 压测种子账号口令（`admin` 与 `perf_reader_0001`） |
+| `--help`, `-h` | — | 打印用法后退出 0（不启动浏览器） |
+
+**口径**
+
+- 登录：脚本分别用 `admin` 与 `perf_reader_0001` 调 `/auth/login`，用 `context.addInitScript` 把 `token` 与 `user` 写入 `localStorage`；不通过登录表单操作。每个样本不重复登录。
+- 冷缓存：每个样本全新 `browser context`（`serviceWorkers: 'block'`，无 HTTP 缓存）；热缓存：同一 `context` 首次加载预热（不计入）后在计数循环中 `page.goto` 重新加载。
+- `fcp_ms` / `lcp_ms` / `ttfb_ms` / `domcontentloaded_ms` / `load_ms` 的采集口径同 `firstscreen.js`（LCP 由 `PerformanceObserver` 记录，load 后等稳定 1 s，最长 6 s）。
+- `data_ready_ms`：从导航开始到主数据区渲染完成时的 `performance.now()`。数据总览要求 5 张 `.stat-card` 的数值均非空、`.dashboard-page > .el-loading-mask` 消失（`/stats/overview`、`trend`、`pie`、`top` 返回且图表渲染）；找书页要求首屏出现 `[data-testid="book-card"]` 且 `.booksearch-page > .el-loading-mask` 消失（`GET /books` 第一页返回并渲染）。
+- 视口固定 1440×900；每个样本记录 `console_errors` 与 `page_errors`（本次实测全部为 0）。
+
+**限制**
+
+- 只覆盖登录入口页（由 `firstscreen.js` 单独测）之外的这两个代表页，不代表全部 17 个路由页面；
+- headless Chromium 不等同真实 Chrome/Edge；开发机开发环境不等同真实低配云主机，未做网络节流；
+- 仅做只读首屏测量；后端的统计数据由写穿计数读取，页面响应仍依赖数据库查询与网络/代理环境。
 
 ## 5. 统计一致性验证：`stats_consistency.py`
 

@@ -74,7 +74,7 @@ const { loading, list, total, query, loadList, resetQuery } = usePagedList(listL
   }
 })
 
-// 操作类型映射：与后端实际写出的 34 种类型一一对应（2026-12-08 按 backend 全量 grep 核对）
+// 操作类型映射：与后端实际写出的 34 种类型一一对应（2026-12-20 将 LOGIN_LOCKED 改为 LOGIN_FAIL_FROZEN；旧码保留兼容历史日志）
 // 覆盖范围：AuthServiceImpl / BookServiceImpl / UserServiceImpl / CategoryServiceImpl /
 //          PublisherServiceImpl / NoticeServiceImpl / ReservationServiceImpl /
 //          BorrowServiceImpl / FineServiceImpl / NotificationController / NotificationServiceImpl
@@ -83,7 +83,8 @@ const OP_MAP = {
   // 认证
   LOGIN: '登录',
   LOGIN_FAIL: '登录失败',
-  LOGIN_LOCKED: '账号锁定',
+  LOGIN_FAIL_FROZEN: '失败计数冻结',
+  LOGIN_LOCKED: '失败计数冻结（旧）',
   // 借还
   BORROW: '借书',
   RETURN: '还书',

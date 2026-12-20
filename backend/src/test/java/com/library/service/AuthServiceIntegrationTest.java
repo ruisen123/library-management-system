@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 认证与令牌核心不变量集成测试（真实 MySQL 测试库 library_db_junit + 完整 Spring 上下文）。
  *
- * 覆盖创新点③「密码指纹令牌失效」的代码侧机理，以及登录防爆破（失败计数 / 锁定只拦猜密码）、
+ * 覆盖创新点③「密码指纹令牌失效」的代码侧机理，以及登录失败计数保护（达到阈值后冻结失败计数、正确口令仍可登录）、
  * 注册防提权与重复校验、拦截器 401/403 分支；HTTP 级行为仍由 test/ 下的 Python 套件覆盖。
  * 登录失败计数是进程内存静态表：每个用例用独立用户名，互不干扰。
  */
@@ -236,8 +236,8 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
-    @DisplayName("防爆破：同一用户名连续 5 次错口令后锁定；锁定期内错误口令被拒，但正确口令仍可登录")
-    void login_locksAfterFiveFailures_correctPasswordStillAllowed() {
+    @DisplayName("登录失败计数保护：同一用户名连续 5 次错口令后冻结失败计数；冻结期内错误口令仍被拒，但正确口令仍可登录")
+    void login_freezesFailureCountAfterFiveFailures_correctPasswordStillAllowed() {
         RegisterDTO reg = newRegister("authlock");
         LoginVO vo = authService.register(reg);
         String username = vo.getUser().getUsername();
@@ -245,11 +245,14 @@ class AuthServiceIntegrationTest {
         for (int i = 0; i < 5; i++) {
             expectFailure("登录名或密码错误", () -> login(username, "wrongpass1"));
         }
-        // 第 6 次错误尝试：命中锁定分支
-        expectFailure("登录失败次数过多", () -> login(username, "wrongpass1"));
-        // 设计要点：先验密码再判锁定——锁定期内正确口令仍允许登录（避免被恶意锁死在门外）
+        // 第 6 次错误尝试：命中失败计数冻结分支，仍被拒绝并留痕
+        expectFailure("已暂停累计失败次数", () -> login(username, "wrongpass1"));
+        assertTrue(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM operation_log WHERE operation = 'LOGIN_FAIL_FROZEN' AND detail LIKE ?",
+                Integer.class, "%" + username + "%") >= 1);
+        // 设计要点：先验密码再判冻结——冻结期内正确口令仍允许登录（避免被恶意挡在门外）
         assertNotNull(login(username, reg.getPassword()).getToken());
-        // 成功登录会清除失败记录：再错一次回到普通失败提示而非锁定提示
+        // 成功登录会清除失败记录：再错一次回到普通失败提示而非冻结提示
         expectFailure("登录名或密码错误", () -> login(username, "wrongpass1"));
     }
 

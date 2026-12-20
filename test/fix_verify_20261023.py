@@ -5,14 +5,14 @@
   [1] P0：还书与"另一事务抢先推进队首"并发时，请求必须在限定时间内返回（不再空转）
   [2] ADMIN 可代办续借；READER 仍不能续借他人记录
   [3] 同一读者同一本书不可重复借阅（与预约侧口径一致）
-  [4] 登录锁定期内"密码正确"仍可登录（不可被用来锁死他人账号），且锁定尝试有审计
+  [4] 登录失败计数冻结期内"密码正确"仍可登录（不可被用来挡在门外），且冻结期内的错误尝试有审计
   [5] 读者不能自助标记罚金已缴；馆员收款审计含金额
   [6] 预约资格：额度 0 / 逾期 / 欠费超限均被拒，合格读者可预约
   [7] 库存增加自动推进预约队列；库存降到低于待取数被拒
   [8] 统计占比与趋势同基准（pie 合计 = borrow_record 行数）
   [9] 上传超限返回 413 明确提示；multipart 缺 file part 返回 400
 
-用法（需后端 8080 已启动；脚本开头/结尾都会重置种子）：
+用法（需后端已启动；默认 8080，可用 LIBMS_TEST_BASE 覆盖；脚本开头/结尾都会重置种子）：
     python test/fix_verify_20261023.py
 """
 import json
@@ -26,7 +26,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _common as C  # noqa: E402
 
-BASE = "http://127.0.0.1:8080"
+BASE = os.environ.get("LIBMS_TEST_BASE", "http://127.0.0.1:8080").rstrip("/")
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 PASS = 0
 FAIL = 0
@@ -103,8 +103,8 @@ def main():
     r3 = token_of("reader003")
     check("0.1 三角色令牌可用（尺子自检）", bool(at and lt and r3), "admin/librarian/reader003")
 
-    # ============ [1] 登录锁定：正确密码不被锁死 ============
-    print("\n[1] 登录锁定反作用面")
+    # ============ [1] 登录失败计数冻结：正确密码不被挡在门外 ============
+    print("\n[1] 登录失败计数冻结反作用面")
     wrong_msgs = []
     for _i in range(5):
         b = login("reader004", "wrong-pass")
@@ -114,16 +114,16 @@ def main():
     b = login("reader004", "wrong-pass")
     b_case = login("Reader004", "wrong-pass")
     b_space = login("reader004 ", "wrong-pass")
-    check("1.2 锁定期内继续错密码被拒（含大小写/尾随空格变体，同一账号桶）",
-          b.get("code") != 200 and "锁定" in str(b.get("msg"))
-          and b_case.get("code") != 200 and "锁定" in str(b_case.get("msg"))
-          and b_space.get("code") != 200 and "锁定" in str(b_space.get("msg")),
+    check("1.2 冻结期内继续错密码仍被拒（含大小写/尾随空格变体，同一账号桶）",
+          b.get("code") != 200 and "已暂停累计失败次数" in str(b.get("msg"))
+          and b_case.get("code") != 200 and "已暂停累计失败次数" in str(b_case.get("msg"))
+          and b_space.get("code") != 200 and "已暂停累计失败次数" in str(b_space.get("msg")),
           f"exact={b.get('msg')} case={b_case.get('msg')} space={b_space.get('msg')}")
     b = login("reader004", "123456")
-    check("1.3 锁定期内正确密码仍可登录（不可被锁死）", b.get("code") == 200, b.get("msg"))
-    check("1.4 锁定尝试已写审计",
-          int(C.db_one("SELECT COUNT(*) FROM operation_log WHERE operation='LOGIN_LOCKED';") or 0) >= 1,
-          C.db_one("SELECT COUNT(*) FROM operation_log WHERE operation='LOGIN_LOCKED';"))
+    check("1.3 冻结期内正确密码仍可登录（不可被挡在门外）", b.get("code") == 200, b.get("msg"))
+    check("1.4 冻结期内的错误尝试已写审计",
+          int(C.db_one("SELECT COUNT(*) FROM operation_log WHERE operation='LOGIN_FAIL_FROZEN';") or 0) >= 1,
+          C.db_one("SELECT COUNT(*) FROM operation_log WHERE operation='LOGIN_FAIL_FROZEN';"))
     r4 = token_of("reader004")
 
     # ============ [2] ADMIN 代办续借 ============

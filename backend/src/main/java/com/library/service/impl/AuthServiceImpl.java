@@ -40,7 +40,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AuthServiceImpl implements AuthService {
 
     /**
-     * 登录防爆破：登录名 → [失败次数, 最近失败时间戳(ms), 锁定截止时间戳(ms)]，10 分钟窗口内失败 5 次后，自第 5 次失败起锁定 10 分钟。
+     * 登录失败计数保护：登录名 → [失败次数, 最近失败时间戳(ms), 失败计数冻结截止时间戳(ms)]；
+     * 10 分钟窗口内失败达到 5 次后，自第 5 次失败起冻结失败计数 10 分钟。
      * 说明：计数保存在进程内存（ConcurrentHashMap），随进程重启清零、多实例部署时各实例独立计数；
      *      本项目为单实例部署（见 deploy/部署说明.md），该实现满足需求，无需引入 Redis 等外部存储。
      *      ConcurrentHashMap.compute 保证同一登录名的计数原子，避免并发下计数丢失。
@@ -61,15 +62,15 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public LoginVO login(LoginDTO dto) {
-        // 先验密码、再判锁定：锁定期内"密码正确"仍允许登录。
-        // 旧实现先判锁定再验密码，任何人用错误口令连打 5 次即可把管理员锁在门外（可用性攻击）；
-        // 锁定只用于拦截继续猜密码的请求，不应成为拒绝合法用户的开关。
+        // 先验密码、再判断失败计数是否冻结：冻结期内"密码正确"仍允许登录。
+        // 旧实现先判冻结再验密码，任何人故意用错误口令连打 5 次即可把合法用户挡在门外；
+        // 冻结只用于避免失败计数无限累积并改变审计事件，不提供强制登录阻断，也不应成为拒绝合法用户的开关。
         // 计数键必须与数据库的账号匹配口径一致：DEFAULT COLLATION utf8mb4_general_ci 忽略大小写与
-        // 尾随空格，若按原始输入分桶，攻击者可轮换 Admin/ADMIN/"admin " 绕过 5 次锁定。
+        // 尾随空格，若按原始输入分桶，攻击者可轮换 Admin/ADMIN/"admin " 绕过 5 次阈值。
         String loginName = dto.getUsername() == null ? "" : dto.getUsername().trim();
         String loginKey = loginName.toLowerCase(Locale.ROOT);
         long[] fails = LOGIN_FAILS.get(loginKey);
-        boolean locked = fails != null && fails[2] > System.currentTimeMillis();
+        boolean frozen = fails != null && fails[2] > System.currentTimeMillis();
         // 按登录名查询用户
         SysUser user = sysUserMapper.selectOne(
                 new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, loginName)
@@ -84,11 +85,11 @@ public class AuthServiceImpl implements AuthService {
             passwordOk = BCrypt.checkpw(dto.getPassword(), user.getPassword());
         }
         if (!passwordOk) {
-            // 锁定期内的错误尝试：直接拒绝并留痕（密码正确者不会走到这里）
-            if (locked) {
-                operationLogService.recordBestEffort(user == null ? null : user.getId(), "LOGIN_LOCKED",
-                        String.format("登录被拒：账号锁定中[%s]", dto.getUsername()));
-                throw new BusinessException("登录失败次数过多，账号已临时锁定，请 10 分钟后再试");
+            // 失败计数冻结期内的错误尝试：BCrypt 校验已执行并拒绝，这里只冻结计数并留痕（密码正确者不会走到这里）
+            if (frozen) {
+                operationLogService.recordBestEffort(user == null ? null : user.getId(), "LOGIN_FAIL_FROZEN",
+                        String.format("登录被拒：失败计数冻结中[%s]", dto.getUsername()));
+                throw new BusinessException("连续登录失败次数较多，已暂停累计失败次数，请核对密码后重试");
             }
             // 失败计数（滑动窗口：超窗则重置后重新计数）
             LOGIN_FAILS.compute(loginKey, (k, v) -> {
@@ -96,13 +97,13 @@ public class AuthServiceImpl implements AuthService {
                 long[] cur = (v == null || now - v[1] > WINDOW_MS) ? new long[]{0, now, 0} : v;
                 cur[0]++;
                 if (cur[0] >= MAX_FAILS) {
-                    // 从第 5 次失败起再锁 10 分钟；不再用首次失败时间充当锁到期时间
+                    // 从第 5 次失败起再冻结失败计数 10 分钟；不再用首次失败时间充当冻结到期时间
                     cur[2] = now + WINDOW_MS;
                 }
                 return cur;
             });
-            // 容量兜底：只清除已过期条目，绝不清空正在锁定的账号（避免灌入大量用户名绕过锁定）。
-            // 锁到期时间字段为 0 表示未锁定；超过 1 万条时仅清掉未锁定且已过期条目。
+            // 容量兜底：只清除已过期条目，绝不清空冻结期内的账号（避免灌入大量用户名绕过冻结）。
+            // 冻结到期时间字段为 0 表示未冻结；超过 1 万条时仅清掉未冻结且已过期条目。
             if (LOGIN_FAILS.size() > 10000) {
                 long now = System.currentTimeMillis();
                 LOGIN_FAILS.entrySet().removeIf(e -> e.getValue()[2] <= now);
@@ -113,7 +114,7 @@ public class AuthServiceImpl implements AuthService {
                     String.format("登录失败：登录名[%s]", dto.getUsername()));
             throw new BusinessException("登录名或密码错误");
         }
-        // 密码正确：清除失败记录（锁定状态随之解除）
+        // 密码正确：清除失败记录（冻结状态随之解除）
         LOGIN_FAILS.remove(loginKey);
         // 账号状态校验：冻结账号的登录尝试同样留痕——"账号被冻结后仍被持续尝试登录"是重要风险信号，
         // 此前该分支在凭据校验通过后直接抛出、未写审计，导致该场景在审计中完全不可见
